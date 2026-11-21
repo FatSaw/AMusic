@@ -59,6 +59,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 			return;
 		}
 		final int version = player.getClientVersion().getVersion();
+		//System.out.println("Start sound! uuid: " + uuid + " sound: " + soundhash + " version: " + version); //DEBUG
 		int pid;
 		if(version < 0 || version >= packetid.length || (pid = packetid[version]) == -1) {
 			throw new IllegalStateException("Can not encode protocol ".concat(Integer.toString(version)));
@@ -66,6 +67,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 		final Channel channel = player.getC2P();
 		final UserConnection connection = player.getUserConnection();
 		final ByteBufAllocator allocator = channel.alloc();
+		//String musicid = "minecraft:entity.experience_orb.pickup";
 		String musicid = AMUSIC_SOUNDID_PREFIX.concat(soundhash.toString());
 		int packetsize = 19;
 		if(version > 760) packetsize += 2;
@@ -86,9 +88,13 @@ public final class ViaproxySoundStarter implements SoundStarter {
 			buf.writeShort(w);
 		}
 		buf.writeBytes(songidb);
-		if(version > 760) buf.writeByte(0);
+		if(version > 760) {
+			buf.writeBoolean(false);
+			//buf.writeFloat(1.0E9f);
+		}
 		if (version > 47) buf.writeByte(version < 393 ? 0 : 9);
-		buf.writeInt(0);
+		//SOUND DOES NOT STARTS FOR BEDROCK PLAYERS IF POSITION IS FAR
+		buf.writeInt(0); 
 		buf.writeInt(0);
 		buf.writeInt(0);
 		buf.writeFloat(version < 393 ? 1.0E9f : 1.0f);
@@ -100,6 +106,17 @@ public final class ViaproxySoundStarter implements SoundStarter {
 		if (version > 758) {
 			buf.writeLong(0L);
 		}
+		
+		/*ByteBuf buffer = buf.duplicate();
+		System.out.println("Protocol: " + version);
+		System.out.println("Packet ID: " + (pid & 0xFF));
+		System.out.println("Packet size: " + buffer.readableBytes());
+		StringBuilder hex = new StringBuilder();
+		for (int i = buffer.readerIndex(); i < buffer.writerIndex(); i++) {
+		    hex.append(String.format("%02X ", buffer.getUnsignedByte(i)));
+		}
+		System.out.println(hex);*/
+		
 		connection.sendRawPacket(buf);
 	}
 }

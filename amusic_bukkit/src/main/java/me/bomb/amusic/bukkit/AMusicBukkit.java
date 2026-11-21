@@ -120,7 +120,7 @@ public final class AMusicBukkit extends JavaPlugin {
 			PlayerQuitHandler playerquit = null;
 			if(config.connectuse) {
 				this.playerips = null;
-				ClientAMusic amusic = new ClientAMusic(this.logger, config.connectifip, config.connectremoteip, config.connectport, config.connecttimeout, config.connectusecache, config.connectcachereusesocket, config.connectcachetimeoutfail, config.connectcachetimeoutsuccess, config.connectsocketfactory, config.executor);
+				ClientAMusic amusic = new ClientAMusic(this.logger, config.connectifip, config.connectremoteip, config.connectport, config.connecttimeout, config.connectusecache, config.connectcachereusesocket, config.connectcachetimeoutfail, config.connectcachetimeoutsuccess, config.connectsocketfactory, config.executor, null);
 				this.amusic = amusic;
 				this.playerchangedworld = null;
 				this.playerrespawn = null;

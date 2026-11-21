@@ -22,6 +22,7 @@ import javax.net.ssl.SSLServerSocket;
 import me.bomb.amusic.api.LoadPackResult;
 import me.bomb.amusic.api.RepeatType;
 import me.bomb.amusic.config.ExecutorConfiguration;
+import me.bomb.amusic.connect.client.CustomPacketHandler;
 import me.bomb.amusic.resourcepack.SoundSource;
 import me.bomb.amusic.resourcepack.SourceEntry;
 import me.bomb.amusic.resourcepack.server.ResourceManager;
@@ -38,13 +39,14 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 	private final int port, timeout, backlog;
 	private final ServerSocketFactory connectserverfactory;
 	private final ExecutorConfiguration serverexecutorcfg;
+	private final CustomPacketHandler[] custompackethandlers;
 	private final ConcurrentSkipListSet<UUID> cacheupdatemarker;
 	private volatile boolean run;
 	private ServerSocket server;
 	private ExecutorService serverexecutor;
 	private Thread accepterthread;
 	
-	public ServerAMusic(AMusicLogger logger, ExecutorConfiguration executorcfg, SoundSource<? extends SourceEntry> soundsource, PositionTracker positiontracker, ResourceManager resourcemanager, Data datamanager, InetAddress hostip, InetAddress remoteip, int port, int timeout, int backlog, ServerSocketFactory connectserverfactory, ExecutorConfiguration serverexecutorcfg) {
+	public ServerAMusic(AMusicLogger logger, ExecutorConfiguration executorcfg, SoundSource<? extends SourceEntry> soundsource, PositionTracker positiontracker, ResourceManager resourcemanager, Data datamanager, InetAddress hostip, InetAddress remoteip, int port, int timeout, int backlog, ServerSocketFactory connectserverfactory, ExecutorConfiguration serverexecutorcfg, CustomPacketHandler[] custompackethandlers) {
 		super(logger, executorcfg, soundsource, positiontracker, resourcemanager, datamanager);
 		this.hostip = hostip;
 		this.remoteip = remoteip;
@@ -54,6 +56,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		this.connectserverfactory = connectserverfactory;
 		this.serverexecutorcfg = serverexecutorcfg;
 		this.cacheupdatemarker = new ConcurrentSkipListSet<UUID>();
+		this.custompackethandlers = custompackethandlers;
 	}
 
 	@Override
@@ -871,8 +874,16 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		if(packetid == -1) {
 			return false;
 		}
+		if(packetid == -2) { //CUSTOM PACKETS
+			int custompacketid = is.read();
+			CustomPacketHandler custompacket;
+			if(custompacketid == -1 || this.custompackethandlers == null || custompacketid >= this.custompackethandlers.length || (custompacket = this.custompackethandlers[custompacketid]) == null) {
+				return false;
+			}
+			return custompacket.handlePacket(is, connected.getOutputStream());
+		}
 		
-		if(packetid == 0x00) {//
+		if(packetid == 0x00) {
 			processCheckCacheUpdate(is, connected.getOutputStream());
 			return true;
 		}

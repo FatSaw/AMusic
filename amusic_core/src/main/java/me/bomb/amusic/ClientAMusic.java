@@ -26,6 +26,8 @@ import me.bomb.amusic.api.LoadPackResult;
 import me.bomb.amusic.api.RepeatType;
 import me.bomb.amusic.api.ResourcepackInfo;
 import me.bomb.amusic.config.ExecutorConfiguration;
+import me.bomb.amusic.connect.server.Context;
+import me.bomb.amusic.connect.server.CustomPacketSender;
 import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
 import me.bomb.amusic.util.AMusicLogger;
 
@@ -38,12 +40,15 @@ public final class ClientAMusic implements AMusic {
 	private final long cachetimeoutfail, cachetimeoutsuccess;
 	private final SocketFactory socketfactory;
 	private final ExecutorConfiguration executorcfg;
+	private final CustomPacketSender<?>[] custompacketsenders;
+	
 	private ExecutorService executor = null;
 	
 	private ResourcepackInfoCache resourcepackinfocache = null;
 	private ConcurrentHashMap<UUID, ResourcepackInfoImpl> cachePlayerResourcepackInfos = null;
 	
-	public ClientAMusic(AMusicLogger logger, InetAddress hostip, InetAddress remoteip, int port, int timeout, boolean usecache, boolean cachereusesocket, long cachetimeoutfail, long cachetimeoutsuccess, SocketFactory socketfactory, ExecutorConfiguration executorcfg) {
+	
+	public ClientAMusic(AMusicLogger logger, InetAddress hostip, InetAddress remoteip, int port, int timeout, boolean usecache, boolean cachereusesocket, long cachetimeoutfail, long cachetimeoutsuccess, SocketFactory socketfactory, ExecutorConfiguration executorcfg, CustomPacketSender<?>[] custompacketsenders) {
 		this.logger = logger;
 		this.hostip = hostip;
 		this.remoteip = remoteip;
@@ -55,6 +60,7 @@ public final class ClientAMusic implements AMusic {
 		this.cachetimeoutsuccess = cachetimeoutsuccess;
 		this.socketfactory = socketfactory;
 		this.executorcfg = executorcfg;
+		this.custompacketsenders = custompacketsenders;
 	}
 	
 	@Override
@@ -1107,6 +1113,38 @@ public final class ClientAMusic implements AMusic {
 		};
 		executor.execute(r);
 		return true;
+	}
+	
+	@SuppressWarnings("unchecked")
+	public Socket sendCustom(int custompacketid, Context context, Socket socket) {
+		custompacketid &= 0xFF;
+		@SuppressWarnings("rawtypes")
+		CustomPacketSender custompacket;
+		if(context == null|| this.custompacketsenders == null || custompacketid >= this.custompacketsenders.length || (custompacket = this.custompacketsenders[custompacketid]) == null) {
+			return socket;
+		}
+		try {
+			if(socket == null || socket.isClosed()) {
+				socket = this.socket();
+			}
+			OutputStream os = socket.getOutputStream();
+			byte[] buf = new byte[0x0A];
+			buf[0x00] = 'a';
+			buf[0x01] = 'm';
+			buf[0x02] = 'r';
+			buf[0x03] = 'a';
+			buf[0x04] = 0x00;
+			buf[0x05] = 0x00;
+			buf[0x06] = 0x00;
+			buf[0x07] = 0x00;
+			buf[0x08] = -2; //PACKET ID
+			buf[0x09] = (byte) custompacketid; //CUSTOM PACKET ID
+			os.write(buf, 0, 0x0A);
+			if(custompacket.sendPacket(os, socket.getInputStream(), context)) this.socketclose(socket);
+		} catch (IOException e) {
+			this.socketclose(socket);
+		}
+		return socket;
 	}
 	
 	private static final byte[] PACKET_CLOSE = new byte[] {'a', 'm', 'r', 'a', 0x00, 0x00, 0x00, 0x00, -1};

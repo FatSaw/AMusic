@@ -29,7 +29,10 @@ public final class LocalCachedDataEntry extends DataEntry implements CustomDatas
 	
 	@Override
 	public void sendTo(SocketChannel channel) throws IOException {
-		channel.write(this.pack);
+		ByteBuffer buffer = this.pack.duplicate();
+		while(buffer.hasRemaining()) {
+			channel.write(buffer);
+		}
 	}
 	
 	@Override

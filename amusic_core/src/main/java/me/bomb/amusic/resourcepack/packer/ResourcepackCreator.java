@@ -750,7 +750,7 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 					if(size > maxsoundsize) {
 						continue;
 					}
-					String trackname = musicdir.getFileName().toString();
+					String trackname = oggfile.getFileName().toString();
 					int index = trackname.lastIndexOf('.');
 					if(index != -1) {
 						trackname = trackname.substring(0, index);

@@ -20,7 +20,10 @@ public class RamDataEntry extends DataEntry {
 	
 	@Override
 	public void sendTo(SocketChannel channel) throws IOException {
-		channel.write(this.getPack());
+		ByteBuffer buffer = this.pack.duplicate();
+		while(buffer.hasRemaining()) {
+			channel.write(buffer);
+		}
 	}
 	
 	@Override

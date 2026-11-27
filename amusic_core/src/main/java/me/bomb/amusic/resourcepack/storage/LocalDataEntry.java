@@ -47,14 +47,12 @@ public final class LocalDataEntry extends DataEntry implements CustomDatastore {
 		ResourcepackInfoImpl info = this.info;
 		InputStream is = null;
 		ByteBuffer buf = ByteBuffer.allocateDirect(info.packsize);
-		
 		try {
 			is = this.fsp.newInputStream(this.datapath);
 			is.skip(info.infosize);
 			ReadableByteChannel channel = Channels.newChannel(is);
-			ByteBuffer buffer = ByteBuffer.allocate(info.packsize);
-			while (buffer.hasRemaining() && channel.read(buffer) != -1);
-			buffer.flip();
+			while (buf.hasRemaining() && channel.read(buf) != -1);
+			buf.flip();
 		} catch (IOException e1) {
 		} finally {
 			if (is != null) {

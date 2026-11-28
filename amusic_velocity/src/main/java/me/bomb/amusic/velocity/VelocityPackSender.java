@@ -27,17 +27,35 @@ public final class VelocityPackSender implements PackSender {
 	}
 
 	private final ProxyServer server;
+	private final int hostoff;
+	private final byte[] host;
 	
-	public VelocityPackSender(ProxyServer server) {
+	public VelocityPackSender(ProxyServer server, String host) {
 		this.server = server;
+		byte[] hostr, hostb = host.getBytes(StandardCharsets.UTF_8);
+		this.hostoff = hostb.length;
+		int i = this.hostoff + 40;
+		hostr = new byte[i];
+		hostr[--i] = 'p';
+		hostr[--i] = 'i';
+		hostr[--i] = 'z';
+		hostr[--i] = '.';
+		i-=36;
+		System.arraycopy(hostb, 0, hostr, 0, i);
+		this.host = hostr;
 	}
-	
+
 	@Override
-	public void send(UUID uuid, String url, byte[] sha1) {
-		Optional<Player> oplayer = server.getPlayer(uuid);
-		if(oplayer.isEmpty()) {
+	public void send(UUID uuid, UUID resourcepackid, byte[] sha1) {
+		Optional<Player> oplayer;
+		if(uuid == null || resourcepackid == null || sha1 == null || sha1.length != 20 || (oplayer = server.getPlayer(uuid)).isEmpty()) {
 			return;
 		}
+		byte[] host = new byte[this.host.length];
+		System.arraycopy(this.host, 0, host, 0, this.host.length);
+		System.arraycopy(resourcepackid.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.hostoff, 36);
+		String url = new String(host, 0, host.length, StandardCharsets.UTF_8);
+		
 		Player player = oplayer.get();
 		if (player.getProtocolVersion().getProtocol() < 6) {
 			final Channel channel = ((ConnectedPlayer) player).getConnection().getChannel();
@@ -59,7 +77,7 @@ public final class VelocityPackSender implements PackSender {
 			}
 			return;
 		}
-		ResourcePackInfo info = ResourcePackInfo.resourcePackInfo(UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8)), URI.create(url), fromBytesToHex(sha1));
+		ResourcePackInfo info = ResourcePackInfo.resourcePackInfo(resourcepackid, URI.create(url), fromBytesToHex(sha1));
 		ResourcePackRequest request = ResourcePackRequest.resourcePackRequest().packs(info).build();
 		try {
 			player.sendResourcePacks(request);

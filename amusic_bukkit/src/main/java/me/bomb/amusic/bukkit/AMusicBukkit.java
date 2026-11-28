@@ -139,36 +139,36 @@ public final class AMusicBukkit extends JavaPlugin {
 				SoundStopper soundstopper;
 				switch (ver) {
 				case 7:
-					packsender = new LegacyPackSender_1_7_R4(server);
+					packsender = new LegacyPackSender_1_7_R4(server, config.sendpackhost);
 					soundstarter = new BukkitLegacySoundStarter(server);
 					//soundstopper = new LegacySoundStopper_1_7_R4(server);
 					soundstopper = new BukkitSoundSilenceLockStopper(server);
 				break;
 				case 8:
-					packsender = new LegacyPackSender_1_8_R3(server);
+					packsender = new LegacyPackSender_1_8_R3(server, config.sendpackhost);
 					soundstarter = new BukkitLegacySoundStarter(server);
 					//soundstopper = new LegacySoundStopper_1_8_R3(server);
 					soundstopper = new BukkitSoundSilenceLockStopper(server);
 				break;
 				case 9:
-					packsender = new LegacyPackSender_1_9_R2(server);
+					packsender = new LegacyPackSender_1_9_R2(server, config.sendpackhost);
 					//soundstarter = new LegacySoundStarter_1_9_R2(server);
 					soundstarter = new BukkitLegacySoundStarter(server);
 					soundstopper = new LegacySoundStopper_1_9_R2(server);
 				break;
 				case 10:
-					packsender = new LegacyPackSender_1_10_R1(server);
+					packsender = new LegacyPackSender_1_10_R1(server, config.sendpackhost);
 					//soundstarter = new LegacySoundStarter_1_10_R1(server);
 					soundstarter = new BukkitLegacySoundStarter(server);
 					soundstopper = new LegacySoundStopper_1_10_R1(server);
 				break;
 				case 11: case 12:
-					packsender = new BukkitPackSender(server);
+					packsender = new BukkitPackSender(server, config.sendpackhost);
 					soundstarter = new BukkitLegacySoundStarter(server);
 					soundstopper = new BukkitLegacySoundStopper(server);
 				break;
 				default:
-					packsender = new BukkitPackSender(server);
+					packsender = new BukkitPackSender(server, config.sendpackhost);
 					soundstarter = new BukkitSoundStarter(server);
 					soundstopper = new BukkitSoundStopper(server);
 				break;
@@ -176,7 +176,7 @@ public final class AMusicBukkit extends JavaPlugin {
 				playerips = config.sendpackstrictaccess ? new ConcurrentHashMap<Object,InetAddress>(16,0.75f,1) : null;
 				ResourcepackCreator lczs = new ResourcepackCreator(musicdir, config.packsizelimit, config.packsizelimit, config.packthreadcoefficient, config.packthreadlimitcount);
 				PositionTracker positiontracker = new PositionTracker(soundstarter, soundstopper);
-				ResourceManager resourcemanager = new ResourceManager(packsender, positiontracker, config.sendpackhost, config.packsizelimit, config.tokensalt, config.sendpackstrictaccess ? playerips.values() : null, config.sendpackifip, config.sendpackport, config.sendpackbacklog, config.sendpacktimeout, config.sendpackacceptthreads, config.sendpackexecutorsender, config.waitacceptioncount, config.waitacceptionwait, config.waitacceptionschedulerthreads);
+				ResourceManager resourcemanager = new ResourceManager(packsender, positiontracker, config.packsizelimit, config.tokensalt, config.sendpackstrictaccess ? playerips.values() : null, config.sendpackifip, config.sendpackport, config.sendpackbacklog, config.sendpacktimeout, config.sendpackacceptthreads, config.sendpackexecutorsender, config.waitacceptioncount, config.waitacceptionwait, config.waitacceptionschedulerthreads);
 				PackMergeSourceLocal packmergesource = new PackMergeSourceLocal(fsp.exists(mergezip) ? new PackMergeEntryFile(mergezip, config.packsizelimit) : null, musicdir, config.packsizelimit);
 				Data datamanager = config.ramcache ? config.diskstore ? Data.getLocalCachedStorage(this.logger, !config.processpack, lczs, packmergesource, packeddir) : Data.getRamStorage(this.logger, !config.processpack, lczs, packmergesource) : config.diskstore ? Data.getLocalStorage(this.logger, !config.processpack, lczs, packmergesource, packeddir) : Data.getNoStorage(this.logger, !config.processpack, lczs, packmergesource);
 				LocalAMusic amusic = new LocalAMusic(this.logger, config.executor, lczs, positiontracker, resourcemanager, datamanager);

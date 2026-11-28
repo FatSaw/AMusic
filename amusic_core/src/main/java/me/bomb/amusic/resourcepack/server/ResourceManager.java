@@ -2,7 +2,6 @@ package me.bomb.amusic.resourcepack.server;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.security.DigestException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -31,29 +30,14 @@ public final class ResourceManager {
 	
 	private final PackSender packsender;
 	private final PositionTracker positiontracker;
-	private final byte[] host;
-	private final int end;
 	private final ServerManager server;
 	
-	public ResourceManager(PackSender packsender, PositionTracker positiontracker, String host, int maxbuffersize, byte[] salt, final Collection<InetAddress> onlineips, final InetAddress ip, final int port, final int backlog, final int timeout, final short connectcount, ExecutorConfiguration executorsender, int waitacceptioncount, int waitacceptionwait, int schedulerthreads) {
-		if(packsender == null || positiontracker == null || host == null) {
+	public ResourceManager(PackSender packsender, PositionTracker positiontracker, int maxbuffersize, byte[] salt, final Collection<InetAddress> onlineips, final InetAddress ip, final int port, final int backlog, final int timeout, final short connectcount, ExecutorConfiguration executorsender, int waitacceptioncount, int waitacceptionwait, int schedulerthreads) {
+		if(packsender == null || positiontracker == null) {
 			throw new NullPointerException();
 		}
-		byte[] hostb = host.getBytes(StandardCharsets.UTF_8);
 		this.packsender = packsender;
 		this.positiontracker = positiontracker;
-		this.end = hostb.length;
-		int i = this.end + 40;
-		this.host = new byte[i];
-		this.host[--i] = 'p';
-		this.host[--i] = 'i';
-		this.host[--i] = 'z';
-		this.host[--i] = '.';
-		i-=36;
-		while(--i > -1) {
-			this.host[i] = hostb[i];
-		}
-		
 		this.maxbuffersize = maxbuffersize;
 		this.salt = salt;
 		accepted = waitacceptioncount != 0 ? new ConcurrentSkipListSet<UUID>() : null;
@@ -73,8 +57,6 @@ public final class ResourceManager {
 	 * Dispatch resourcepack to targets
 	 */
 	public final boolean dispatch(Resourcepack resourcepack, UUID[] targets, byte[] sha1) {
-		byte[] host = new byte[this.host.length];
-		System.arraycopy(this.host, 0, host, 0, this.host.length);
 		UUID target, token;
 		int i = targets.length;
 		if(salt == null) {
@@ -88,8 +70,7 @@ public final class ResourceManager {
 				}
 				this.tokenres.put(token, resourcepack);
 				this.tokens.put(token, target);
-				System.arraycopy(token.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.end, 36);
-				packsender.send(target, new String(host, 0, host.length, StandardCharsets.UTF_8), sha1);
+				packsender.send(target, token, sha1);
 			}
 			return true;
 		}
@@ -180,8 +161,7 @@ public final class ResourceManager {
 			this.targets.put(target, token);
 			this.tokenres.put(token, resourcepack);
 			this.tokens.put(token, target);
-			System.arraycopy(token.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.end, 36);
-			packsender.send(target, new String(host, 0, host.length, StandardCharsets.UTF_8), sha1);
+			packsender.send(target, token, sha1);
 		}
 		return true;
 	}
@@ -191,8 +171,6 @@ public final class ResourceManager {
 	 * Positiontracker updated
 	 */
 	public final boolean dispatch(final DataEntry dataentry, final UUID[] targets) {
-		byte[] host = new byte[this.host.length];
-		System.arraycopy(this.host, 0, host, 0, this.host.length);
 		final ResourcepackInfoImpl internalinfo = dataentry.info;
 		final byte[] sha1 = internalinfo.sha1();
 		UUID target, token;
@@ -208,10 +186,9 @@ public final class ResourceManager {
 				}
 				this.tokenres.put(token, dataentry);
 				this.tokens.put(token, target);
-				System.arraycopy(token.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.end, 36);
 				positiontracker.stopMusic(target);
 				positiontracker.removePlaylistInfo(target);
-				packsender.send(target, new String(host, 0, host.length, StandardCharsets.UTF_8), sha1);
+				packsender.send(target, token, sha1);
 				positiontracker.setPlaylistInfo(target, internalinfo);
 			}
 			return true;
@@ -303,10 +280,9 @@ public final class ResourceManager {
 			this.targets.put(target, token);
 			this.tokenres.put(token, dataentry);
 			this.tokens.put(token, target);
-			System.arraycopy(token.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.end, 36);
 			positiontracker.stopMusic(target);
 			positiontracker.removePlaylistInfo(target);
-			packsender.send(target, new String(host, 0, host.length, StandardCharsets.UTF_8), sha1);
+			packsender.send(target, token, sha1);
 			positiontracker.setPlaylistInfo(target, internalinfo);
 		}
 		return true;

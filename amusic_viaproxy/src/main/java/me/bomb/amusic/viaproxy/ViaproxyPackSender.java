@@ -53,17 +53,35 @@ public final class ViaproxyPackSender implements PackSender {
 	}
 	
 	private final ConcurrentHashMap<UUID,ProxyConnection> players;
+	private final int hostoff;
+	private final byte[] host;
 	
-	public ViaproxyPackSender(ConcurrentHashMap<UUID,ProxyConnection> players) {
+	public ViaproxyPackSender(ConcurrentHashMap<UUID,ProxyConnection> players, String host) {
 		this.players = players;
+		byte[] hostr, hostb = host.getBytes(StandardCharsets.UTF_8);
+		this.hostoff = hostb.length;
+		int i = this.hostoff + 40;
+		hostr = new byte[i];
+		hostr[--i] = 'p';
+		hostr[--i] = 'i';
+		hostr[--i] = 'z';
+		hostr[--i] = '.';
+		i-=36;
+		System.arraycopy(hostb, 0, hostr, 0, i);
+		this.host = hostr;
 	}
 
 	@Override
-	public void send(UUID uuid, String url, byte[] sha1) {
+	public void send(UUID uuid, UUID resourcepackid, byte[] sha1) {
 		ProxyConnection player;
-		if(uuid == null || url == null || sha1 == null || sha1.length != 20 || (player = players.get(uuid)) == null) {
+		if(uuid == null || resourcepackid == null || sha1 == null || sha1.length != 20 || (player = players.get(uuid)) == null) {
 			return;
 		}
+		byte[] host = new byte[this.host.length];
+		System.arraycopy(this.host, 0, host, 0, this.host.length);
+		System.arraycopy(resourcepackid.toString().getBytes(StandardCharsets.US_ASCII), 0, host, this.hostoff, 36);
+		String url = new String(host, 0, host.length, StandardCharsets.UTF_8);
+		
 		final int version = player.getClientVersion().getVersion();
 		int pid;
 		if(version < 0 || version >= packetid.length || (pid = packetid[version]) == -1) {
@@ -102,9 +120,8 @@ public final class ViaproxyPackSender implements PackSender {
 		ByteBuf buf = allocator.directBuffer(packetsize, packetsize);
 		buf.writeByte(pid);
 		if(version > 764) {
-			UUID urluuid = UUID.nameUUIDFromBytes(urlb);
-			buf.writeLong(urluuid.getMostSignificantBits());
-			buf.writeLong(urluuid.getLeastSignificantBits());
+			buf.writeLong(resourcepackid.getMostSignificantBits());
+			buf.writeLong(resourcepackid.getLeastSignificantBits());
 		}
 		if(shortlength) {
 			buf.writeByte(i & 127 | 128);

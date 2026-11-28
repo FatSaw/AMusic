@@ -216,17 +216,16 @@ final class ResourceSender implements ServerWorker {
 				try {
 					write(this.connected, tokeninvalid);
 				} catch (IOException e) {
+				} finally {
+					this.close();
 				}
-				this.close();
 				return;
 			}
 			int length = entry.getLength();
 			try {
-				ByteBuffer[] p1 = new ByteBuffer[3];
-				p1[0] = responsepart0.duplicate();
-				p1[1] = ByteBuffer.wrap(Integer.toString(length).getBytes(StandardCharsets.US_ASCII));
-				p1[2] = responsepart1.duplicate();
-				this.connected.write(p1);
+				write(this.connected, responsepart0.duplicate());
+				write(this.connected, ByteBuffer.wrap(Integer.toString(length).getBytes(StandardCharsets.US_ASCII)));
+				write(this.connected, responsepart1.duplicate());
 				entry.sendTo(this.connected);
 			} catch (IOException e) {
 			} finally {

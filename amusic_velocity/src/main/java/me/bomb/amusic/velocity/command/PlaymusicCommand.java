@@ -161,7 +161,7 @@ public final class PlaymusicCommand implements SimpleCommand  {
 			if (sender instanceof Player) {
 				tabcomplete.add("@s");
 			}
-			if (permissions == null || permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) {
+			if (permissions == null || permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) {
 				if(args.length == 0) {
 					for (Player player : server.getAllPlayers()) {
 						tabcomplete.add(player.getUsername());
@@ -184,7 +184,7 @@ public final class PlaymusicCommand implements SimpleCommand  {
 				selfsender = true;
 			}
 			Optional<Player> otarget = server.getPlayer(args[0]);
-			if ((selfsender || permissions == null || permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) && otarget.isPresent()) {
+			if ((selfsender || permissions == null || permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) && otarget.isPresent()) {
 				List<String> tabcomplete = new ArrayList<String>();
 				Consumer<ResourcepackInfo> consumer = new Consumer<ResourcepackInfo>() {
 					@Override

@@ -52,7 +52,7 @@ public final class ProxyShutdownHandler implements EventHandler<ProxyShutdownEve
 		if(this.login != null) this.eventmanager.unregisterListener(this.plugin, this.login);
 		if(this.disconnect != null) this.eventmanager.unregisterListener(this.plugin, this.disconnect);
 		if(this.resourcepackstatus != null) this.eventmanager.unregisterListener(this.plugin, this.resourcepackstatus);
-		this.eventmanager.unregisterListener(this.plugin, event);
+		this.eventmanager.unregisterListener(this.plugin, this);
 		this.amusic.disable();
 	}
 	

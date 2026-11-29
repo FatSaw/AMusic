@@ -269,6 +269,10 @@ public final class PlaymusicCommand extends Command {
 				Consumer<ResourcepackInfo> consumer = new Consumer<ResourcepackInfo>() {
 					@Override
 					public void accept(ResourcepackInfo resourcepackinfo) {
+						SoundInfo[] sounds;
+						if(resourcepackinfo == null || (sounds = ((ResourcepackInfoImpl)resourcepackinfo).sounds()) == null) {
+							return;
+						}
 						int lastspace = -1;
 						if(args.length > 2) {
 							StringBuilder sb = new StringBuilder(args[1]);
@@ -280,7 +284,6 @@ public final class PlaymusicCommand extends Command {
 							lastspace = args[1].lastIndexOf(' ');
 						}
 						++lastspace;
-						SoundInfo[] sounds = ((ResourcepackInfoImpl)resourcepackinfo).sounds();
 						int i = sounds.length;
 						if(lastspace == 0) {
 							while(--i > -1) {

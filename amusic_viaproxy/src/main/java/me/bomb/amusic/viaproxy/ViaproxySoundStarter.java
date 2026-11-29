@@ -10,7 +10,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.channel.Channel;
 import me.bomb.amusic.api.SoundStarter;
-import me.bomb.amusic.util.HexUtils;
 import net.raphimc.viaproxy.proxy.session.ProxyConnection;
 
 public final class ViaproxySoundStarter implements SoundStarter {
@@ -18,33 +17,34 @@ public final class ViaproxySoundStarter implements SoundStarter {
 	final static byte[] packetid;
 	
 	static {
-    	int i = 777;
-    	packetid = new byte[i];
-    	byte id;
-    	while(--i > -1) {
-    		id = -1;
-    		if(i > 0x03 && i < 0x30) id = 0x29;
-    		if(i > 0x6a && i < 0x155) id = 0x19;
-    		if(i > 0x188 && i < 0x195) id = 0x1A;
-    		if(i > 0x1dc && i < 0x1f3) id = 0x19;
-    		if(i > 0x23c && i < 0x243) id = 0x1A;
-    		if(i > 0x2de && i < 0x2e1) id = 0x19;
-    		if(i > 0x2ee && i < 0x2f3) id = 0x18;
-    		if(i > 0x2f2 && i < 0x2f7) id = 0x19;
-    		if(i == 0x2f7) id = 0x16;
-    		if(i == 0x2f8) id = 0x17;
-    		if(i == 0x2f9) id = 0x5E;
-    		if(i > 0x2f9 && i < 0x2fc) id = 0x62;
-    		if(i == 0x2fc) id = 0x64;
-    		if(i == 0x2fd) id = 0x66;
-    		if(i > 0x2fd && i < 0x300) id = 0x68;
-    		if(i > 0x2ff && i < 0x302) id = 0x6F;
-    		if(i > 0x301 && i < 0x305) id = 0x6E;
-    		if(i > 0x304 && i < 0x307) id = 0x73;
-    		if(i > 0x306 && i < 0x309) id = 0x75;
-    		packetid[i] = id;
-    	}
-    }
+		int i = 778;
+		packetid = new byte[i];
+		byte id;
+		while(--i > -1) {
+			id = -1;
+			if(i > 0x03 && i < 0x30) id = 0x29;
+			if(i > 0x6a && i < 0x155) id = 0x19;
+			if(i > 0x188 && i < 0x195) id = 0x1A;
+			if(i > 0x1dc && i < 0x1f3) id = 0x19;
+			if(i > 0x23c && i < 0x243) id = 0x1A;
+			if(i > 0x2de && i < 0x2e1) id = 0x19;
+			if(i > 0x2ee && i < 0x2f3) id = 0x18;
+			if(i > 0x2f2 && i < 0x2f7) id = 0x19;
+			if(i == 0x2f7) id = 0x16;
+			if(i == 0x2f8) id = 0x17;
+			if(i == 0x2f9) id = 0x5E;
+			if(i > 0x2f9 && i < 0x2fc) id = 0x62;
+			if(i == 0x2fc) id = 0x64;
+			if(i == 0x2fd) id = 0x66;
+			if(i > 0x2fd && i < 0x300) id = 0x68;
+			if(i > 0x2ff && i < 0x302) id = 0x6F;
+			if(i > 0x301 && i < 0x305) id = 0x6E;
+			if(i > 0x304 && i < 0x307) id = 0x73;
+			if(i > 0x306 && i < 0x309) id = 0x75;
+			if(i == 0x309) id = 0x77;
+			packetid[i] = id;
+		}
+	}
 	
 	private final ConcurrentHashMap<UUID,ProxyConnection> players;
 	
@@ -53,7 +53,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 	}
 
 	@Override
-	public void startSound(UUID uuid, UUID soundhash, short id, byte part) {
+	public void startSound(UUID uuid, UUID soundhash) {
 		ProxyConnection player;
 		if(uuid == null || soundhash == null || (player = players.get(uuid)) == null) {
 			return;
@@ -66,7 +66,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 		final Channel channel = player.getC2P();
 		final UserConnection connection = player.getUserConnection();
 		final ByteBufAllocator allocator = channel.alloc();
-		String musicid = new StringBuilder("minecraft:amusic.internal.").append(soundhash.toString()).append(HexUtils.shortToHex(id)).append(HexUtils.byteToHex(part)).toString();
+		String musicid = AMUSIC_SOUNDID_PREFIX.concat(soundhash.toString());
 		int packetsize = 19;
 		if(version > 760) packetsize += 2;
 		if(version > 758) packetsize += 8;
@@ -86,9 +86,12 @@ public final class ViaproxySoundStarter implements SoundStarter {
 			buf.writeShort(w);
 		}
 		buf.writeBytes(songidb);
-		if(version > 760) buf.writeByte(0);
+		if(version > 760) {
+			buf.writeBoolean(false);
+		}
 		if (version > 47) buf.writeByte(version < 393 ? 0 : 9);
-		buf.writeInt(0);
+		//SOUND DOES NOT STARTS FOR BEDROCK PLAYERS IF POSITION IS FAR
+		buf.writeInt(0); 
 		buf.writeInt(0);
 		buf.writeInt(0);
 		buf.writeFloat(version < 393 ? 1.0E9f : 1.0f);
@@ -100,6 +103,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 		if (version > 758) {
 			buf.writeLong(0L);
 		}
+		
 		connection.sendRawPacket(buf);
 	}
 }

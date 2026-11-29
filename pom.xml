@@ -9,7 +9,7 @@
 		<project.build.outputTimestamp>0</project.build.outputTimestamp>
 		<project.build.sourceEncoding>ASCII</project.build.sourceEncoding>
 		<project.reporting.outputEncoding>ASCII</project.reporting.outputEncoding>
-		<revision>0.19</revision>
+		<revision>0.20</revision>
 	</properties>
 	<version>${revision}</version>
 	<packaging>pom</packaging>
@@ -24,7 +24,7 @@
 			<plugin>
 				<groupId>org.codehaus.mojo</groupId>
 				<artifactId>flatten-maven-plugin</artifactId>
-				<version>1.6.0</version>
+				<version>1.8.0</version>
 				<configuration>
 					<flattenMode>resolveCiFriendliesOnly</flattenMode>
 					<updatePomFile>true</updatePomFile>

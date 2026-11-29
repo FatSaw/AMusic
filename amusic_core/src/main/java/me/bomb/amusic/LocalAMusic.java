@@ -1,40 +1,42 @@
 package me.bomb.amusic;
 
 import java.util.UUID;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
 import me.bomb.amusic.api.AMusic;
 import me.bomb.amusic.api.LoadPackResult;
 import me.bomb.amusic.api.RepeatType;
 import me.bomb.amusic.api.ResourcepackInfo;
-import me.bomb.amusic.resourcepack.CustomDatastore;
-import me.bomb.amusic.resourcepack.Data;
-import me.bomb.amusic.resourcepack.DataEntry;
-import me.bomb.amusic.resourcepack.ResourcepackInfoImpl;
+import me.bomb.amusic.config.ExecutorConfiguration;
 import me.bomb.amusic.resourcepack.SoundSource;
 import me.bomb.amusic.resourcepack.SourceEntry;
-import me.bomb.amusic.resourcepack.UpdateResult;
 import me.bomb.amusic.resourcepack.server.ResourceManager;
+import me.bomb.amusic.resourcepack.storage.CustomDatastore;
+import me.bomb.amusic.resourcepack.storage.Data;
+import me.bomb.amusic.resourcepack.storage.DataEntry;
+import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
+import me.bomb.amusic.resourcepack.storage.UpdateResult;
 import me.bomb.amusic.tracker.PositionTracker;
-import me.bomb.amusic.util.Logger;
+import me.bomb.amusic.util.AMusicLogger;
 
 public class LocalAMusic implements AMusic {
 	
-	public final Logger logger;
+	public final AMusicLogger logger;
 	public final SoundSource<? extends SourceEntry> soundsource;
 	public final PositionTracker positiontracker;
 	public final ResourceManager resourcemanager;
 	public final Data datamanager;
-	private final Executor executor;
+	private final ExecutorConfiguration executorcfg;
+	private ExecutorService executor;
 	
-	public LocalAMusic(Logger logger, Executor executor, SoundSource<? extends SourceEntry> soundsource, PositionTracker positiontracker, ResourceManager resourcemanager, Data datamanager) {
+	public LocalAMusic(AMusicLogger logger, ExecutorConfiguration executorcfg, SoundSource<? extends SourceEntry> soundsource, PositionTracker positiontracker, ResourceManager resourcemanager, Data datamanager) {
 		this.logger = logger;
 		this.soundsource = soundsource;
 		this.positiontracker = positiontracker;
 		this.resourcemanager = resourcemanager;
 		this.datamanager = datamanager;
-		this.executor = executor;
+		this.executorcfg = executorcfg;
 	}
 	
 	@Override
@@ -47,12 +49,15 @@ public class LocalAMusic implements AMusic {
 		resourcemanager.start();
 		datamanager.start();
 		datamanager.load();
+		this.executor = this.executorcfg.createExecutor();
 	}
 	
 	public void disable() {
 		positiontracker.end();
 		resourcemanager.end();
 		datamanager.end();
+		this.executor.shutdown();
+		this.executor = null;
 	}
 	
 	@Override
@@ -93,7 +98,7 @@ public class LocalAMusic implements AMusic {
 							if(resourcemanager.dispatch(dataentry, playeruuid)) {
 								if(resultConsumer != null) resultConsumer.accept(LoadPackResult.DISPATCHED);
 							} else {
-								if(resultConsumer != null) resultConsumer.accept(LoadPackResult.UNAVILABLE);
+								if(resultConsumer != null) resultConsumer.accept(LoadPackResult.DISPATCHFAIL);
 							}
 						}
 						return;
@@ -125,7 +130,7 @@ public class LocalAMusic implements AMusic {
 				if(resultConsumer == null) {
 					return;
 				}
-				resultConsumer.accept(LoadPackResult.UNAVILABLE);
+				resultConsumer.accept(LoadPackResult.DISPATCHFAIL);
 			}
 		};
 		executor.execute(r);

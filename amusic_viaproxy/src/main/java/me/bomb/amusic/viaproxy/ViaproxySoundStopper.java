@@ -10,7 +10,6 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufAllocator;
 import io.netty.channel.Channel;
 import me.bomb.amusic.api.SoundStopper;
-import me.bomb.amusic.util.HexUtils;
 import me.bomb.amusic.util.SendSilence;
 import net.raphimc.viaproxy.proxy.session.ProxyConnection;
 
@@ -20,7 +19,7 @@ public final class ViaproxySoundStopper implements SoundStopper {
 	private final static byte[] stopsound;
 
 	static {
-		int i = 777;
+		int i = 778;
 		packetid = new byte[i];
 		byte id;
 		while (--i > -1) {
@@ -42,6 +41,7 @@ public final class ViaproxySoundStopper implements SoundStopper {
 			if (i > 0x301 && i < 0x305) id = 0x70;
 			if (i > 0x304 && i < 0x307) id = 0x75;
 			if (i > 0x306 && i < 0x309) id = 0x77;
+			if(i == 0x309) id = 0x79;
 			packetid[i] = id;
 		}
 
@@ -55,7 +55,7 @@ public final class ViaproxySoundStopper implements SoundStopper {
 	}
 
 	@Override
-	public void stopSound(UUID uuid, UUID soundhash, short id, byte part) {
+	public void stopSound(UUID uuid, UUID soundhash) {
 		ProxyConnection player;
 		if (uuid == null || soundhash == null || (player = players.get(uuid)) == null) {
 			return;
@@ -75,7 +75,7 @@ public final class ViaproxySoundStopper implements SoundStopper {
 		}
 		final UserConnection connection = player.getUserConnection();
 		final ByteBufAllocator allocator = channel.alloc();
-		String musicid = new StringBuilder("minecraft:amusic.internal.").append(soundhash.toString()).append(HexUtils.shortToHex(id)).append(HexUtils.byteToHex(part)).toString();
+		String musicid = AMUSIC_SOUNDID_PREFIX.concat(soundhash.toString());
 		byte[] songidb = musicid.getBytes(StandardCharsets.UTF_8);
 		boolean bytesoundnamelength = (songidb.length & (0xFFFFFFFF << 7)) == 0;
 		if (version > 388) {

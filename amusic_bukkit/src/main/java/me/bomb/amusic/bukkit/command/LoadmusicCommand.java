@@ -129,10 +129,10 @@ public final class LoadmusicCommand extends Command {
 			Consumer<String[]> consumer = new Consumer<String[]>() {
 				@Override
 				public void accept(String[] playlists) {
-					StringBuilder sb = new StringBuilder("Playlists: ");
+					StringBuilder sb = new StringBuilder("Playlists:");
 					for(String playlistname : playlists) {
+						sb.append('\n');
 						sb.append(playlistname);
-						sb.append(' ');
 					}
 					sender.sendMessage(sb.toString());
 				}
@@ -234,7 +234,7 @@ public final class LoadmusicCommand extends Command {
 				if(status == null) {
 					return;
 				}
-				LoadmusicCommand.this.lang.sendMsg(sender, (status == LoadPackResult.NOTEXSIST ? LangOptions.loadmusic_noplaylist : status == LoadPackResult.UNAVILABLE ? LangOptions.loadmusic_loaderunavilable : status == LoadPackResult.REMOVED ? LangOptions.loadmusic_success_removed : status == LoadPackResult.PACKED ? LangOptions.loadmusic_success_packed : LangOptions.loadmusic_success_dispatched), placeholder);
+				LoadmusicCommand.this.lang.sendMsg(sender, (status == LoadPackResult.UNAVILABLE ? LangOptions.loadmusic_readonly : status == LoadPackResult.NOTEXSIST ? LangOptions.loadmusic_noplaylist : status == LoadPackResult.REMOVED ? LangOptions.loadmusic_success_removed : status == LoadPackResult.PACKED ? LangOptions.loadmusic_success_packed : status == LoadPackResult.DISPATCHED ? LangOptions.loadmusic_success_dispatched : status == LoadPackResult.DISPATCHFAIL ? LangOptions.loadmusic_dispatchfail : null), placeholder);
 			}
 		};
 		this.lang.sendMsg(sender, LangOptions.loadmusic_processing, placeholder);

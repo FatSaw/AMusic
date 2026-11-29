@@ -8,7 +8,7 @@ import com.viaversion.viaversion.api.connection.UserConnection;
 
 import me.bomb.amusic.api.AMusic;
 import me.bomb.amusic.api.LoadPackResult;
-import me.bomb.amusic.util.Logger;
+import me.bomb.amusic.util.AMusicLogger;
 
 public final class LoadmusicCommand implements Command {
 	
@@ -21,7 +21,7 @@ public final class LoadmusicCommand implements Command {
 	}
 
 	@Override
-	public void handleConsole(Logger logger, String[] args) {
+	public void handleConsole(AMusicLogger logger, String[] args) {
 		if (args.length > 1) {
 			UUID targetuuid = null;
 			if (!args[0].equals("@n")) {
@@ -51,6 +51,10 @@ public final class LoadmusicCommand implements Command {
 					if(status == null) {
 						return;
 					}
+					if(status == LoadPackResult.UNAVILABLE) {
+						logger.info("Write disabled");
+						return;
+					}
 					if(status == LoadPackResult.NOTEXSIST) {
 						logger.info("Playlist ".concat(name).concat(" not exsist"));
 						return;
@@ -67,8 +71,8 @@ public final class LoadmusicCommand implements Command {
 						logger.info("Loaded playlist ".concat(name));
 						return;
 					}
-					if(status == LoadPackResult.UNAVILABLE) {
-						logger.info("Loader temporarily unavilable");
+					if(status == LoadPackResult.DISPATCHFAIL) {
+						logger.info("Loader unavilable");
 						return;
 					}
 				}
@@ -80,10 +84,10 @@ public final class LoadmusicCommand implements Command {
 			Consumer<String[]> consumer = new Consumer<String[]>() {
 				@Override
 				public void accept(String[] playlists) {
-					StringBuilder sb = new StringBuilder("Playlists: ");
+					StringBuilder sb = new StringBuilder("Playlists:");
 					for(String playlistname : playlists) {
+						sb.append('\n');
 						sb.append(playlistname);
-						sb.append(' ');
 					}
 					logger.info(sb.toString());
 				}

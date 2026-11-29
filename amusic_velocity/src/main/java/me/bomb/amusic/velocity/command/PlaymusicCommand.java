@@ -20,8 +20,8 @@ import me.bomb.amusic.lang.LangLoader;
 import me.bomb.amusic.lang.LangLoader.LangOptions;
 import me.bomb.amusic.lang.LangLoader.Placeholder;
 import me.bomb.amusic.permission.AMusicPermission;
-import me.bomb.amusic.resourcepack.ResourcepackInfoImpl;
 import me.bomb.amusic.resourcepack.SoundInfo;
+import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
 
 public final class PlaymusicCommand implements SimpleCommand  {
 
@@ -161,7 +161,7 @@ public final class PlaymusicCommand implements SimpleCommand  {
 			if (sender instanceof Player) {
 				tabcomplete.add("@s");
 			}
-			if (permissions == null || permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) {
+			if (permissions == null || permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) {
 				if(args.length == 0) {
 					for (Player player : server.getAllPlayers()) {
 						tabcomplete.add(player.getUsername());
@@ -184,11 +184,15 @@ public final class PlaymusicCommand implements SimpleCommand  {
 				selfsender = true;
 			}
 			Optional<Player> otarget = server.getPlayer(args[0]);
-			if ((selfsender || permissions == null || permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) && otarget.isPresent()) {
+			if ((selfsender || permissions == null || permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) && otarget.isPresent()) {
 				List<String> tabcomplete = new ArrayList<String>();
 				Consumer<ResourcepackInfo> consumer = new Consumer<ResourcepackInfo>() {
 					@Override
 					public void accept(ResourcepackInfo resourcepackinfo) {
+						SoundInfo[] sounds;
+						if(resourcepackinfo == null || (sounds = ((ResourcepackInfoImpl)resourcepackinfo).sounds()) == null) {
+							return;
+						}
 						int lastspace = -1;
 						if(args.length > 2) {
 							StringBuilder sb = new StringBuilder(args[1]);
@@ -200,7 +204,6 @@ public final class PlaymusicCommand implements SimpleCommand  {
 							lastspace = args[1].lastIndexOf(' ');
 						}
 						++lastspace;
-						SoundInfo[] sounds = ((ResourcepackInfoImpl)resourcepackinfo).sounds();
 						int i = sounds.length;
 						if(lastspace == 0) {
 							while(--i > -1) {

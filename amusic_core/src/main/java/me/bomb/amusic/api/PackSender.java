@@ -7,6 +7,6 @@ public interface PackSender {
 	/**
 	 * Sends resourcepack to player.
 	 */
-	public void send(UUID uuid, String url, byte[] sha1);
+	public void send(UUID uuid, UUID resourcepackid, byte[] sha1);
 	
 }

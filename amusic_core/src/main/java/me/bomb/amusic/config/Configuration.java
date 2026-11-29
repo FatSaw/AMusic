@@ -37,9 +37,9 @@ public final class Configuration {
 	
 	public final String errors;
 	
-	public final Executor executor, serverexecutor, sendpackexecutorsender;
+	public final ExecutorConfiguration executor, serverexecutor, sendpackexecutorsender;
 	
-	public final boolean use, usecmd, connectuse, connecttls;
+	public final boolean use, usecmd, useprovideduuid, connectuse, connecttls, connectusecache, connectcachereusesocket;
 	
 	public final String sendpackhost, joinplaylist;
 	public final InetAddress sendpackifip, connectifip, connectremoteip;
@@ -62,18 +62,21 @@ public final class Configuration {
 	public final float packthreadcoefficient;
 	
 	public final byte[] tokensalt;
-	public final ServerSocketFactory sendpackserverfactory, connectserverfactory;
+	public final ServerSocketFactory connectserverfactory;
 	public final SocketFactory connectsocketfactory;
 	
-	public Configuration(Executor executor, Executor serverexecutor, Executor sendpackexecutorchecker, Executor sendpackexecutorsender, boolean usecmd, boolean sendpackuse, boolean connectuse, boolean connecthttps, String sendpackhost, String joinplaylist, InetAddress sendpackifip, InetAddress connectifip, InetAddress connectremoteip, int sendpackport, int connectport, int sendpackbacklog, int connectbacklog, int sendpacktimeout, int connecttimeout, long connectcachetimeoutsuccess, long connectcachetimeoutfail, short sendpackacceptthreads, boolean sendpackstrictaccess, boolean processpack, boolean ramcache, boolean diskstore, int waitacceptioncount, int waitacceptionschedulerthreads, int waitacceptionwait, int packsizelimit, short packthreadlimitcount, float packthreadcoefficient, byte[] tokensalt, ServerSocketFactory sendpackserverfactory, ServerSocketFactory connectserverfactory, SocketFactory connectsocketfactory) {
+	public Configuration(ExecutorConfiguration executor, ExecutorConfiguration serverexecutor, Executor sendpackexecutorchecker, ExecutorConfiguration sendpackexecutorsender, boolean usecmd, boolean useprovideduuid, boolean sendpackuse, boolean connectuse, boolean connecttls, boolean connectusecache, boolean connectcachereusesocket, String sendpackhost, String joinplaylist, InetAddress sendpackifip, InetAddress connectifip, InetAddress connectremoteip, int sendpackport, int connectport, int sendpackbacklog, int connectbacklog, int sendpacktimeout, int connecttimeout, long connectcachetimeoutsuccess, long connectcachetimeoutfail, short sendpackacceptthreads, boolean sendpackstrictaccess, boolean processpack, boolean ramcache, boolean diskstore, int waitacceptioncount, int waitacceptionschedulerthreads, int waitacceptionwait, int packsizelimit, short packthreadlimitcount, float packthreadcoefficient, byte[] tokensalt, ServerSocketFactory connectserverfactory, SocketFactory connectsocketfactory) {
 		this.errors = new String();
 		this.use = true;
 		this.executor = executor;
 		this.serverexecutor = serverexecutor;
 		this.sendpackexecutorsender = sendpackexecutorsender;
 		this.usecmd = usecmd;
+		this.useprovideduuid = useprovideduuid;
 		this.connectuse = connectuse;
-		this.connecttls = connecthttps;
+		this.connecttls = connecttls;
+		this.connectusecache = connectusecache;
+		this.connectcachereusesocket = connectcachereusesocket;
 		this.sendpackhost = sendpackhost;
 		this.joinplaylist = joinplaylist;
 		this.sendpackifip = sendpackifip;
@@ -99,7 +102,6 @@ public final class Configuration {
 		this.packthreadlimitcount = packthreadlimitcount;
 		this.packthreadcoefficient = packthreadcoefficient;
 		this.tokensalt = tokensalt;
-		this.sendpackserverfactory = sendpackserverfactory;
 		this.connectserverfactory = connectserverfactory;
 		this.connectsocketfactory = connectsocketfactory;
 	}
@@ -158,27 +160,23 @@ public final class Configuration {
 		}
 		SimpleConfiguration sc;
 		if(bytes != null && (sc = new SimpleConfiguration(bytes, size)).getBooleanOrError("amusic\0use", errors)) {
-			final String EMPTY = new String();
 			this.use = true;
 			this.usecmd = sc.getBooleanOrError("amusic\0usecmd", errors);
+			this.useprovideduuid = sc.getBooleanOrError("amusic\0useprovideduuid", errors);
 			this.connectuse = sc.getBooleanOrError("amusic\0server\0connect\0use", errors);
-			String executorcfg = sc.getStringOrDefault("amusic\0executor", EMPTY);
-			ExecutorConfiguration executorconfig = executorcfg.equals(EMPTY) ? new ExecutorConfiguration(sc, "amusic\0executor") : new ExecutorConfiguration("executor_".concat(executorcfg).concat(".yml"));
+			ExecutorConfiguration executorconfig = new ExecutorConfiguration(sc, "amusic\0executor");
 			if(executorconfig.errors.length() != 0) {
 				appendError("Filed to load executor configuration", errors);
 				errors.append(executorconfig.errors);
 			}
-			this.executor = executorconfig.createExecutor();
+			this.executor = executorconfig;
 			
-			String sendpackexecutorcfg = sc.getStringOrDefault("amusic\0server\0sendpack\0executor", EMPTY);
-
-			sendpackexecutorcfg = sc.getStringOrDefault("amusic\0server\0sendpack\0executor", EMPTY);
-			ExecutorConfiguration sendpackexecutorconfig = sendpackexecutorcfg.equals(EMPTY) ? new ExecutorConfiguration(sc, "amusic\0server\0sendpack\0executor") : new ExecutorConfiguration("executor_".concat(sendpackexecutorcfg).concat(".yml"));
+			ExecutorConfiguration sendpackexecutorconfig = new ExecutorConfiguration(sc, "amusic\0server\0sendpack\0executor");
 			if(sendpackexecutorconfig.errors.length() != 0) {
 				appendError("Filed to load sendpack executor sender configuration", errors);
 				errors.append(sendpackexecutorconfig.errors);
 			}
-			this.sendpackexecutorsender = sendpackexecutorconfig.createExecutor();
+			this.sendpackexecutorsender = sendpackexecutorconfig;
 			
 			this.sendpackhost = sc.getStringOrError("amusic\0server\0sendpack\0host", errors);
 			InetAddress sendpackifip = null;
@@ -213,7 +211,6 @@ public final class Configuration {
 				this.waitacceptionschedulerthreads = 0;
 			}
 			this.tokensalt = sc.getBytesBase64OrDefault("amusic\0server\0sendpack\0tokensalt", null);
-			this.sendpackserverfactory = new SimpleServerSocketFactory();
 			if(this.connectuse) {
 				InetAddress connectifip = null;
 				String connectipstr = sc.getStringOrError("amusic\0server\0connect\0ip", errors);
@@ -242,6 +239,8 @@ public final class Configuration {
 					this.connectremoteip = connectserverip;
 					this.connectport = sc.getIntOrError("amusic\0server\0connect\0client\0port", errors);
 					this.connecttimeout = sc.getIntOrError("amusic\0server\0connect\0client\0timeout", errors);
+					this.connectusecache = sc.getBooleanOrError("amusic\0server\0connect\0client\0cache\0use", errors);
+					this.connectcachereusesocket = sc.getBooleanOrError("amusic\0server\0connect\0client\0cache\0reusesocket", errors);
 					this.connectcachetimeoutsuccess = sc.getLongOrError("amusic\0server\0connect\0client\0cache\0timeout\0success", errors);
 					this.connectcachetimeoutfail = sc.getLongOrError("amusic\0server\0connect\0client\0cache\0timeout\0fail", errors);
 					this.connectbacklog = 0;
@@ -304,13 +303,12 @@ public final class Configuration {
 						this.connectsocketfactory = new SimpleSocketFactory();
 					}
 				} else {
-					String serverexecutorcfg = sc.getStringOrDefault("amusic\0server\0connect\0server\0executor", EMPTY);
-					ExecutorConfiguration serverexecutorconfig = serverexecutorcfg.equals(EMPTY) ? new ExecutorConfiguration(sc, "amusic\0server\0connect\0server\0executor") : new ExecutorConfiguration("executor_".concat(serverexecutorcfg).concat(".yml"));
+					ExecutorConfiguration serverexecutorconfig = new ExecutorConfiguration(sc, "amusic\0server\0connect\0server\0executor");
 					if(serverexecutorconfig.errors.length() != 0) {
 						appendError("Filed to load server executor configuration", errors);
 						errors.append(serverexecutorconfig.errors);
 					}
-					this.serverexecutor = serverexecutorconfig.createExecutor();
+					this.serverexecutor = serverexecutorconfig;
 					InetAddress connectclientip = null;
 					String connectclientipstr = sc.getStringOrError("amusic\0server\0connect\0server\0clientip", errors);
 					if(connectclientipstr != null && !connectclientipstr.equals("0.0.0.0")) {
@@ -323,6 +321,8 @@ public final class Configuration {
 					this.connectremoteip = connectclientip;
 					this.connectport = sc.getIntOrError("amusic\0server\0connect\0server\0port", errors);
 					this.connecttimeout = sc.getIntOrError("amusic\0server\0connect\0server\0timeout", errors);
+					this.connectusecache = false;
+					this.connectcachereusesocket = false;
 					this.connectcachetimeoutsuccess = 0L;
 					this.connectcachetimeoutfail = 0L;
 					this.connectbacklog = sc.getIntOrError("amusic\0server\0connect\0server\0backlog", errors);
@@ -393,6 +393,8 @@ public final class Configuration {
 				this.connectport = 0;
 				this.connectbacklog = 0;
 				this.connecttimeout = 0;
+				this.connectusecache = false;
+				this.connectcachereusesocket = false;
 				this.connectcachetimeoutsuccess = 0L;
 				this.connectcachetimeoutfail = 0L;
 				this.connectserverfactory = null;
@@ -412,10 +414,10 @@ public final class Configuration {
 		} else {
 			this.use = false;
 			this.usecmd = false;
+			this.useprovideduuid = false;
 			this.executor = null;
 			this.serverexecutor = null;
 			this.connectuse = false;
-			this.sendpackserverfactory = null;
 			this.sendpackexecutorsender = null;
 			this.sendpackhost = null;
 			this.sendpackifip = null;
@@ -434,6 +436,8 @@ public final class Configuration {
 			this.connectport = 0;
 			this.connectbacklog = 0;
 			this.connecttimeout = 0;
+			this.connectusecache = false;
+			this.connectcachereusesocket = false;
 			this.connectcachetimeoutsuccess = 0L;
 			this.connectcachetimeoutfail = 0L;
 			this.connectserverfactory = null;

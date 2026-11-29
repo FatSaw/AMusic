@@ -2,68 +2,81 @@ package me.bomb.amusic.resourcepack.server;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+import me.bomb.amusic.api.Resourcepack;
+import me.bomb.amusic.config.ExecutorConfiguration;
 import me.bomb.amusic.http.ServerWorker;
-import me.bomb.amusic.resourcepack.DataEntry;
-import me.bomb.amusic.util.AMusicLogger;
 
 final class ResourceSender implements ServerWorker {
 	
-	private static final byte[] responsepart0 = "HTTP/1.1 200 OK\r\nServer: AMusic server\r\nContent-Type: application/zip\r\nConnection: close\r\nContent-Length: ".getBytes(StandardCharsets.US_ASCII), responsepart1 = "\r\n\r\n".getBytes(StandardCharsets.US_ASCII), requestinvalid = "HTTP/1.1 400 Bad Request\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII), tokeninvalid = "HTTP/1.1 401 Unauthorized\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII), packreadfail = "HTTP/1.1 500 Internal Server Error\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII), waitacceptiontimeout = "HTTP/1.1 408 Request Timeout\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+	private static final ByteBuffer responsepart0 = ByteBuffer.wrap("HTTP/1.1 200 OK\r\nServer: AMusic server\r\nContent-Type: application/zip\r\nConnection: close\r\nContent-Length: ".getBytes(StandardCharsets.US_ASCII)), responsepart1 = ByteBuffer.wrap("\r\n\r\n".getBytes(StandardCharsets.US_ASCII)), requestinvalid = ByteBuffer.wrap("HTTP/1.1 400 Bad Request\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII)).asReadOnlyBuffer(), tokeninvalid = ByteBuffer.wrap("HTTP/1.1 401 Unauthorized\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII)).asReadOnlyBuffer(), waitacceptiontimeout = ByteBuffer.wrap("HTTP/1.1 408 Request Timeout\r\nServer: AMusic server\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII)).asReadOnlyBuffer();
+
 	private final ResourceManager resourcemanager;
-	private final Executor senderexecutor;
+	private final ExecutorConfiguration senderexecutorcfg;
 	private final int waitacceptioncount, waitacceptionwait, schedulerthreads;
+	private ExecutorService senderexecutor = null;
 	private ScheduledExecutorService scheduler = null;
 
-	protected ResourceSender(ResourceManager resourcemanager, Executor senderexecutor, int waitacceptioncount, int waitacceptionwait, int schedulerthreads) {
+	protected ResourceSender(ResourceManager resourcemanager, ExecutorConfiguration senderexecutorcfg, int waitacceptioncount, int waitacceptionwait, int schedulerthreads) {
 		this.resourcemanager = resourcemanager;
-		this.senderexecutor = senderexecutor;
+		this.senderexecutorcfg = senderexecutorcfg;
 		this.waitacceptioncount = waitacceptioncount;
 		this.waitacceptionwait = waitacceptionwait;
 		this.schedulerthreads = schedulerthreads;
 	}
 
 	@Override
-	public void processConnection(final Socket connected) throws IOException {
+	public void processConnection(final SocketChannel connected) throws IOException {
 		Runnable r = new RequestHandler(this.senderexecutor, connected, resourcemanager, scheduler, this.waitacceptioncount, this.waitacceptionwait);
 		this.senderexecutor.execute(r);
 	}
-	
+
 	@Override
 	public void start() {
-		if(this.schedulerthreads < 0) {
+		this.senderexecutor = this.senderexecutorcfg.createExecutor();
+		if (this.schedulerthreads < 0) {
 			return;
 		}
 		this.scheduler = new ScheduledThreadPoolExecutor(this.schedulerthreads);
 	}
-	
+
 	@Override
 	public void end() {
-		if(this.scheduler == null) {
+		this.senderexecutor.shutdown();
+		this.senderexecutor = null;
+		if (this.scheduler == null) {
 			return;
 		}
 		this.scheduler.shutdown();
 		this.scheduler = null;
 	}
-	
+
+	private static void write(SocketChannel connected, ByteBuffer response) throws IOException {
+		ByteBuffer buffer = response.duplicate();
+		while (buffer.hasRemaining()) {
+			connected.write(buffer);
+		}
+	}
+
 	private final class RequestHandler implements Runnable {
-		
+
 		private final Executor senderexecutor;
-		private final Socket connected;
+		private final SocketChannel connected;
 		private final ResourceManager resourcemanager;
 		private final ScheduledExecutorService scheduler;
 		private final int waitacceptioncount, waitacceptionwait;
-		
-		private RequestHandler(Executor senderexecutor, Socket connected, ResourceManager resourcemanager, ScheduledExecutorService scheduler, int waitacceptioncount, int waitacceptionwait) {
+
+		private RequestHandler(Executor senderexecutor, SocketChannel connected, ResourceManager resourcemanager, ScheduledExecutorService scheduler, int waitacceptioncount, int waitacceptionwait) {
 			this.senderexecutor = senderexecutor;
 			this.connected = connected;
 			this.resourcemanager = resourcemanager;
@@ -71,7 +84,7 @@ final class ResourceSender implements ServerWorker {
 			this.waitacceptioncount = waitacceptioncount;
 			this.waitacceptionwait = waitacceptionwait;
 		}
-		
+
 		private void close() {
 			try {
 				this.connected.close();
@@ -83,17 +96,21 @@ final class ResourceSender implements ServerWorker {
 		public void run() {
 			byte[] buf = new byte[0x400];
 			int off = 0, rem = buf.length, n;
+			byte readattempts = 16;
 			try {
-				InputStream in = this.connected.getInputStream();
-				while (off < buf.length && (n = in.read(buf, off, rem)) != -1) {
+				InputStream in = this.connected.socket().getInputStream();
+				while (off < buf.length && (n = in.read(buf, off, rem)) != -1 && --readattempts > -1) {
 					off += n;
 					rem -= n;
 					if(off < 4 || '\n' == buf[off - 1] && '\r' == buf[off - 2] && '\n' == buf[off - 3] && '\r' == buf[off - 4]) {
 						break;
 					}
 				}
+				if(readattempts == -1 && off < 54) {
+					this.close();
+					return;
+				}
 			} catch (SocketTimeoutException e) {
-				AMusicLogger.warn("Socket read timeout: ".concat(e.getMessage()));
 				this.close();
 				return;
 			} catch (IOException e) {
@@ -102,8 +119,7 @@ final class ResourceSender implements ServerWorker {
 			}
 			if(off < 54 || !(buf[0] == 'G' && buf[1] == 'E' && buf[2] == 'T' && buf[3] == ' ' && buf[4] == '/' && buf[41] == '.' && buf[42] == 'z' && buf[43] == 'i' && buf[44] == 'p' && buf[45] == ' ' && buf[46] == 'H' && buf[47] == 'T' && buf[48] == 'T' && buf[49] == 'P' && buf[50] == '/' && buf[51] == '1' && buf[52] == '.' && buf[53] == '1')) {
 				try {
-					OutputStream out = this.connected.getOutputStream();
-					out.write(requestinvalid);
+					write(this.connected, requestinvalid);
 				} catch (IOException e) {
 				}
 				this.close();
@@ -114,24 +130,26 @@ final class ResourceSender implements ServerWorker {
 				token = UUID.fromString(new String(buf, 5, 36, StandardCharsets.US_ASCII));
 			} catch (IndexOutOfBoundsException | IllegalArgumentException e1) {
 				try {
-					OutputStream out = this.connected.getOutputStream();
-					out.write(requestinvalid);
+					write(this.connected, requestinvalid);
 					this.connected.close();
 				} catch (IOException e2) {
 				}
 				this.close();
 				return;
 			}
+
 			ResponseSender responsesender = new ResponseSender(this.connected, this.resourcemanager, token);
-			if(this.scheduler != null && this.resourcemanager.waitAcception(token)) {
+
+			if (this.scheduler != null && this.resourcemanager.waitAcception(token)) {
 				WaitAcception sendresponse = new WaitAcception(this.scheduler, this.senderexecutor, this.resourcemanager, responsesender, this.waitacceptioncount, this.waitacceptionwait);
 				this.scheduler.schedule(sendresponse, waitacceptionwait, TimeUnit.MILLISECONDS);
 				return;
 			}
+
 			responsesender.run();
 		}
 	}
-	
+
 	private final class WaitAcception implements Runnable {
 		
 		private final ScheduledExecutorService scheduler;
@@ -159,9 +177,8 @@ final class ResourceSender implements ServerWorker {
 					return;
 				}
 				try {
-					OutputStream out = this.responsesender.connected.getOutputStream();
-					out.write(waitacceptiontimeout);
-					} catch (IOException e) {
+					write(this.responsesender.connected, waitacceptiontimeout);
+				} catch (IOException e) {
 				}
 				try {
 					this.responsesender.connected.close();
@@ -175,11 +192,11 @@ final class ResourceSender implements ServerWorker {
 	
 	private final class ResponseSender implements Runnable {
 		
-		private final Socket connected;
+		private final SocketChannel connected;
 		private final ResourceManager resourcemanager;
 		private final UUID token;
 		
-		private ResponseSender(Socket connected, ResourceManager resourcemanager, UUID token) {
+		private ResponseSender(SocketChannel connected, ResourceManager resourcemanager, UUID token) {
 			this.connected = connected;
 			this.resourcemanager = resourcemanager;
 			this.token = token;
@@ -194,33 +211,23 @@ final class ResourceSender implements ServerWorker {
 		
 		@Override
 		public void run() {
-			DataEntry entry;
+			Resourcepack entry;
 			if ((entry = this.resourcemanager.get(this.token)) == null) {
 				try {
-					OutputStream out = this.connected.getOutputStream();
-					out.write(tokeninvalid);
+					write(this.connected, tokeninvalid);
 				} catch (IOException e) {
+				} finally {
+					this.close();
 				}
-				this.close();
 				return;
 			}
-			byte[] buf;
-			if ((buf = entry.getPack()) == null) {
-				try {
-					OutputStream out = this.connected.getOutputStream();
-					out.write(packreadfail);
-				} catch (IOException e) {
-				}
-				this.close();
-				return;
-			}
-			
-			try(OutputStream out = connected.getOutputStream()) {
-				out.write(responsepart0);
-				out.write(Integer.toString(buf.length).getBytes());
-				out.write(responsepart1);
-				out.write(buf);
-			} catch(IOException e) {
+			int length = entry.getLength();
+			try {
+				write(this.connected, responsepart0.duplicate());
+				write(this.connected, ByteBuffer.wrap(Integer.toString(length).getBytes(StandardCharsets.US_ASCII)));
+				write(this.connected, responsepart1.duplicate());
+				entry.sendTo(this.connected);
+			} catch (IOException e) {
 			} finally {
 				this.close();
 			}

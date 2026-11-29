@@ -20,8 +20,8 @@ import me.bomb.amusic.lang.LangLoader;
 import me.bomb.amusic.lang.LangLoader.LangOptions;
 import me.bomb.amusic.lang.LangLoader.Placeholder;
 import me.bomb.amusic.permission.AMusicPermission;
-import me.bomb.amusic.resourcepack.ResourcepackInfoImpl;
 import me.bomb.amusic.resourcepack.SoundInfo;
+import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
 
 public final class PlaymusicCommand extends Command {
 	private final Server server;
@@ -149,7 +149,7 @@ public final class PlaymusicCommand extends Command {
 				};
 				amusic.getResourcepackInfo(targetuuid, consumer);
 				return true;
-			} else if(permissions != null && !permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) {
+			} else if(permissions != null && !permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) {
 				this.lang.sendMsg(sender, LangOptions.playmusic_nopermissionother);
 				return true;
 			} else {
@@ -246,7 +246,7 @@ public final class PlaymusicCommand extends Command {
 			if (sender instanceof Player) {
 				tabcomplete.add("@s");
 			}
-			if (permissions == null || permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) {
+			if (permissions == null || permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) {
 				args[0] = args[0].toLowerCase();
 				for (Player player : server.getOnlinePlayers()) {
 					if (player.getName().toLowerCase().startsWith(args[0])) {
@@ -264,11 +264,15 @@ public final class PlaymusicCommand extends Command {
 				selfsender = true;
 			}
 			Player target;
-			if ((selfsender || permissions == null || permissions.contains(AMusicPermission.LOADMUSIC_OTHER)) && (target = server.getPlayerExact(args[0])) != null) {
+			if ((selfsender || permissions == null || permissions.contains(AMusicPermission.PLAYMUSIC_OTHER)) && (target = server.getPlayerExact(args[0])) != null) {
 				ArrayList<String> tabcomplete = new ArrayList<String>();
 				Consumer<ResourcepackInfo> consumer = new Consumer<ResourcepackInfo>() {
 					@Override
 					public void accept(ResourcepackInfo resourcepackinfo) {
+						SoundInfo[] sounds;
+						if(resourcepackinfo == null || (sounds = ((ResourcepackInfoImpl)resourcepackinfo).sounds()) == null) {
+							return;
+						}
 						int lastspace = -1;
 						if(args.length > 2) {
 							StringBuilder sb = new StringBuilder(args[1]);
@@ -280,7 +284,6 @@ public final class PlaymusicCommand extends Command {
 							lastspace = args[1].lastIndexOf(' ');
 						}
 						++lastspace;
-						SoundInfo[] sounds = ((ResourcepackInfoImpl)resourcepackinfo).sounds();
 						int i = sounds.length;
 						if(lastspace == 0) {
 							while(--i > -1) {

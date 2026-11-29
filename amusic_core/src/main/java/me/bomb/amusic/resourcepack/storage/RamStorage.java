@@ -1,16 +1,20 @@
-package me.bomb.amusic.resourcepack;
+package me.bomb.amusic.resourcepack.storage;
 
-import me.bomb.amusic.resourcepack.LocalSoundSource.PackedResourcepack;
+import java.nio.ByteBuffer;
+
+import me.bomb.amusic.resourcepack.packer.PackMergeSource;
+import me.bomb.amusic.resourcepack.packer.PackedResourcepack;
+import me.bomb.amusic.resourcepack.packer.ResourcepackCreator;
 import me.bomb.amusic.util.AMusicLogger;
 import me.bomb.amusic.util.HexUtils;
 
-public class NoStorage extends me.bomb.amusic.resourcepack.Data {
+public class RamStorage extends me.bomb.amusic.resourcepack.storage.Data {
 	
-	private final LocalSoundSource lczs;
+	private final ResourcepackCreator lczs;
 	private final PackMergeSource pms;
 	
-	protected NoStorage(boolean lockwrite, LocalSoundSource lczs, PackMergeSource pms) {
-		super(lockwrite);
+	protected RamStorage(AMusicLogger logger, boolean lockwrite, ResourcepackCreator lczs, PackMergeSource pms) {
+		super(logger, lockwrite);
 		this.lczs = lczs;
 		this.pms = pms;
 	}
@@ -38,11 +42,11 @@ public class NoStorage extends me.bomb.amusic.resourcepack.Data {
 				continue;
 			}
 			ResourcepackInfoImpl info = packedresourcepack.info;
-			options.put(resourcepack, new NoDataEntry(null, info, this.lczs, this.pms));
-			AMusicLogger.info("Packed resourcepack, hash: ".concat(HexUtils.fromBytesToHex(info.sha1)));
+			options.put(resourcepack, new RamDataEntry(null, info, packedresourcepack.resourcepack));
+			this.logger.info("Packed resourcepack, hash: ".concat(HexUtils.fromBytesToHex(info.sha1)));
 		}
-		AMusicLogger.info("Packed ".concat(Integer.toString(options.size())).concat(" resourcepacks"));
-		this.printRamUsageInfo();
+		this.logger.info("Packed ".concat(Integer.toString(options.size())).concat(" resourcepacks"));
+		this.printRamUsage();
 	}
 
 	/**
@@ -68,14 +72,16 @@ public class NoStorage extends me.bomb.amusic.resourcepack.Data {
 			if(data == null) {
 				return UpdateResult.DELETED_FAILED;
 			}
-			this.printRamUsageInfo();
+			this.printRamUsage();
 			return UpdateResult.DELETED_SUCCESS;
 		}
-		if(packer.resourcepack == null) {
+		final ByteBuffer resourcepack;
+		if((resourcepack = packer.resourcepack) == null) {
 			return UpdateResult.PACKED_FAILED;
 		}
-		options.put(id, new NoDataEntry(null, packer.info, this.lczs, this.pms));
-		this.printRamUsageInfo();
+		ResourcepackInfoImpl info = packer.info;
+		options.put(id, new RamDataEntry(null, info, resourcepack));
+		this.printRamUsage();
 		return UpdateResult.PACKED_SUCCESS;
 	}
 

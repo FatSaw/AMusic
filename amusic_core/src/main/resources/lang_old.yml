@@ -10,7 +10,8 @@ localisation:
    targetoffline: {"color":"red","text":"Target player offline"}
    processing: [{"color":"green","text":"Processing "},{"color":"yellow","text":"%playlistname%"},{"color":"green","text":" ..."}]
    noplaylist: [{"color":"red","text":"Playlist "},{"color":"yellow","text":"%playlistname%"},{"color":"red","text":" not exist"}]
-   loaderunavilable: {"color":"red","text":"Loader temporarily unavilable"}
+   readonly: {"color":"red","text":"Write disabled"}
+   dispatchfail: {"color":"red","text":"Loader unavilable"}
    success:
     removed: [{"color":"green","text":"Removed playlist "},{"color":"yellow","text":"%playlistname%"}]
     packed: [{"color":"green","text":"Updated playlist "},{"color":"yellow","text":"%playlistname%"}]
@@ -61,7 +62,8 @@ localisation:
    targetoffline: {"color":"red","text":"Целевой игрок не в сети"}
    processing: [{"color":"green","text":"Обработка "},{"color":"yellow","text":"%playlistname%"},{"color":"green","text":" ..."}]
    noplaylist: [{"color":"red","text":"Плейлист "},{"color":"yellow","text":"%playlistname%"},{"color":"red","text":" не существует"}]
-   loaderunavilable: {"color":"red","text":"Загрузчик временно недоступен"}
+   readonly: {"color":"red","text":"Запись отключена"}
+   dispatchfail: {"color":"red","text":"Загрузчик недоступен"}
    success:
     removed: [{"color":"green","text":"Удалён плейлист "},{"color":"yellow","text":"%playlistname%"}]
     packed: [{"color":"green","text":"Обновлён плейлист "},{"color":"yellow","text":"%playlistname%"}]

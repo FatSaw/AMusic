@@ -12,7 +12,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentSkipListSet;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
 import javax.net.ServerSocketFactory;
@@ -21,56 +21,73 @@ import javax.net.ssl.SSLServerSocket;
 
 import me.bomb.amusic.api.LoadPackResult;
 import me.bomb.amusic.api.RepeatType;
-import me.bomb.amusic.resourcepack.CustomDatastore;
-import me.bomb.amusic.resourcepack.Data;
-import me.bomb.amusic.resourcepack.DataEntry;
-import me.bomb.amusic.resourcepack.ResourcepackInfoImpl;
+import me.bomb.amusic.config.ExecutorConfiguration;
+import me.bomb.amusic.connect.client.CustomPacketHandler;
 import me.bomb.amusic.resourcepack.SoundSource;
 import me.bomb.amusic.resourcepack.SourceEntry;
-import me.bomb.amusic.resourcepack.UpdateResult;
 import me.bomb.amusic.resourcepack.server.ResourceManager;
+import me.bomb.amusic.resourcepack.storage.CustomDatastore;
+import me.bomb.amusic.resourcepack.storage.Data;
+import me.bomb.amusic.resourcepack.storage.DataEntry;
+import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
+import me.bomb.amusic.resourcepack.storage.UpdateResult;
 import me.bomb.amusic.tracker.PositionTracker;
-import me.bomb.amusic.util.Logger;
+import me.bomb.amusic.util.AMusicLogger;
 
 public final class ServerAMusic extends LocalAMusic implements Runnable {
 	private final InetAddress hostip, remoteip;
 	private final int port, timeout, backlog;
 	private final ServerSocketFactory connectserverfactory;
+	private final ExecutorConfiguration serverexecutorcfg;
+	private final CustomPacketHandler[] custompackethandlers;
+	private final ConcurrentSkipListSet<UUID> cacheupdatemarker;
 	private volatile boolean run;
 	private ServerSocket server;
-	private final Executor serverexecutor;
-	private final ConcurrentSkipListSet<UUID> cacheupdatemarker;
+	private ExecutorService serverexecutor;
+	private Thread accepterthread;
 	
-	public ServerAMusic(Logger logger, Executor executor, SoundSource<? extends SourceEntry> soundsource, PositionTracker positiontracker, ResourceManager resourcemanager, Data datamanager, InetAddress hostip, InetAddress remoteip, int port, int timeout, int backlog, ServerSocketFactory connectserverfactory, Executor serverexecutor) {
-		super(logger, executor, soundsource, positiontracker, resourcemanager, datamanager);
+	public ServerAMusic(AMusicLogger logger, ExecutorConfiguration executorcfg, SoundSource<? extends SourceEntry> soundsource, PositionTracker positiontracker, ResourceManager resourcemanager, Data datamanager, InetAddress hostip, InetAddress remoteip, int port, int timeout, int backlog, ServerSocketFactory connectserverfactory, ExecutorConfiguration serverexecutorcfg, CustomPacketHandler[] custompackethandlers) {
+		super(logger, executorcfg, soundsource, positiontracker, resourcemanager, datamanager);
 		this.hostip = hostip;
 		this.remoteip = remoteip;
 		this.port = port;
 		this.timeout = timeout;
 		this.backlog = backlog;
 		this.connectserverfactory = connectserverfactory;
-		this.serverexecutor = serverexecutor;
+		this.serverexecutorcfg = serverexecutorcfg;
 		this.cacheupdatemarker = new ConcurrentSkipListSet<UUID>();
+		this.custompackethandlers = custompackethandlers;
 	}
 
 	@Override
 	public void enable() {
 		super.enable();
 		this.run = true;
-		new Thread(this).start();
+		this.serverexecutor = this.serverexecutorcfg.createExecutor();
+		Thread accepterthread = new Thread(this);
+		this.accepterthread = accepterthread;
+		accepterthread.start();
 		this.logger.info("AMusic connect server started!");
 	}
 
 	@Override
 	public void disable() {
 		super.disable();
-		run = false;
-		if(server==null) return;
-		try {
-			server.close();
-		} catch (IOException e) {
+		this.run = false;
+		Thread accepterthread = this.accepterthread;
+		if(accepterthread != null) {
+			accepterthread.interrupt();
+		}
+		if(this.server != null) {
+			try {
+				this.server.close();
+				this.server = null;
+			} catch (IOException e) {
+			}
 		}
 		this.cacheupdatemarker.clear();
+		this.serverexecutor.shutdown();
+		this.serverexecutor = null;
 		this.logger.info("AMusic connect server stopped!");
 	}
 	
@@ -100,7 +117,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 							@Override
 							public void run() {
 								try {
-									processConnection(fconnected);
+									while(processPacket(fconnected));
 								} catch(SocketException | SSLException e) {
 								} catch (IOException e) {
 									e.printStackTrace();
@@ -128,6 +145,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 			try {
 				Thread.sleep(1000L);
 			} catch (InterruptedException e) {
+				Thread.interrupted();
 			}
 		}
 	}
@@ -135,7 +153,16 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 	@Override
 	public final boolean loadResourcepack(UUID[] playeruuid, String name, boolean update, Consumer<LoadPackResult> resultConsumer) {
 		if(update) {
-			this.cacheupdatemarker.clear();
+			Consumer<LoadPackResult> consumer = new Consumer<LoadPackResult>() {
+				@Override
+				public void accept(LoadPackResult status) {
+					if(status == LoadPackResult.REMOVED || status == LoadPackResult.PACKED || status == LoadPackResult.DISPATCHED) {
+						ServerAMusic.this.cacheupdatemarker.clear();
+					}
+					if(resultConsumer != null)resultConsumer.accept(status);
+				}
+			};
+			return super.loadResourcepack(playeruuid, name, update, consumer);
 		}
 		return super.loadResourcepack(playeruuid, name, update, resultConsumer);
 	}
@@ -190,7 +217,6 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		}
 		
 		if(update) {
-			this.cacheupdatemarker.clear();
 			UpdateResult result = datamanager.update(name);
 			switch(result) {
 			case UNAVILABLE:
@@ -206,6 +232,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 				}
 				return;
 			case DELETED_SUCCESS:
+				this.cacheupdatemarker.clear();
 				if(reportstatus) {
 					buf[0] = 4;
 					os.write(buf, 0, 0x01);
@@ -218,6 +245,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 				}
 				return;
 			case PACKED_SUCCESS:
+				this.cacheupdatemarker.clear();
 				if(playeruuid == null) {
 					if(reportstatus) {
 						buf[0] = 3;
@@ -232,7 +260,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 						}
 					} else {
 						if(reportstatus) {
-							buf[0] = 5;
+							buf[0] = 6;
 							os.write(buf, 0, 0x01);
 						}
 					}
@@ -269,7 +297,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		if(!reportstatus) {
 			return;
 		}
-		buf[0] = 5;
+		buf[0] = 6;
 		os.write(buf, 0, 0x01);
 	}
 	
@@ -826,81 +854,102 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		os.write(buf, 0, 1);
 	}
 	
-	private final void processConnection(Socket connected) throws IOException {
+	private static final byte[] PACKET_HEADER = new byte[] {'a', 'm', 'r', 'a', 0x00, 0x00, 0x00, 0x00};
+	
+	private final byte readPacketId(InputStream is) throws IOException {
+		byte[] buf = new byte[0x09];
+		int off = 0;
+		while(off < buf.length) {
+			int n = is.read(buf, off, buf.length - off);
+			if (n == -1) {
+		        throw new EOFException();
+		    }
+			off += n;
+		}
+		if(off != buf.length) {
+			return -1;
+		}
+		off = PACKET_HEADER.length;
+		while (--off > -1 && PACKET_HEADER[off] == buf[off]);
+		if(off != -1) {
+			return -1;
+		}
+		return buf[0x08];
+	}
+	
+	private final boolean processPacket(Socket connected) throws IOException {
 		final InputStream is = connected.getInputStream();
-		final byte packetid;
-		{
-			byte[] buf = new byte[0x09];
-			int off = 0;
-			while(off < buf.length) {
-				int n = is.read(buf, off, buf.length - off);
-				if (n == -1) {
-			        throw new EOFException();
-			    }
-				off += n;
+		final byte packetid = readPacketId(is);
+		
+		if(packetid == -1) {
+			return false;
+		}
+		if(packetid == -2) { //CUSTOM PACKETS
+			int custompacketid = is.read();
+			CustomPacketHandler custompacket;
+			if(custompacketid == -1 || this.custompackethandlers == null || custompacketid >= this.custompackethandlers.length || (custompacket = this.custompackethandlers[custompacketid]) == null) {
+				return false;
 			}
-			if(buf[0] != 'a' || buf[1] != 'm' || buf[2] != 'r' || buf[3] != 'a' || buf[4] != 0 || buf[7] != 0) {
-				return;
-			}
-			packetid = buf[8];
+			return custompacket.handlePacket(is, connected.getOutputStream());
 		}
 		
-		if(packetid == 0x00) {//
+		if(packetid == 0x00) {
 			processCheckCacheUpdate(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		
 		if(packetid == 0x01) {
 			processLoadResourcepack(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x02) {
 			processPlaySound(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x03) {
 			processStopSound(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x04) {
 			processSetRepeat(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x05) {
 			processSetResourcepackCustomdata(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		
 		if(packetid == 0x06) {
 			processGetLoadedPlayers(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x07) {
 			processGetLoadedResourcepackName(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		
 		if(packetid == 0x08) {
 			processGetResourcepackInfoList(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x09) {
 			processGetResourcepackInfoName(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x0A) {
 			processGetResourcepackInfoUUID(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		
 		if(packetid == 0x0B) {
 			processGetSourceResourcepackNameList(is, connected.getOutputStream());
-			return;
+			return true;
 		}
 		if(packetid == 0x0C) {
 			processGetSourceSoundnameList(is, connected.getOutputStream());
-			return;
+			return true;
 		}
+		return false;
 	}
 	
 	/*private static final byte[] HEX_ARRAY = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);

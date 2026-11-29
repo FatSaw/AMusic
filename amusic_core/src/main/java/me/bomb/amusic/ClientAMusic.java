@@ -16,7 +16,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
 import javax.net.SocketFactory;
@@ -25,54 +25,82 @@ import me.bomb.amusic.api.AMusic;
 import me.bomb.amusic.api.LoadPackResult;
 import me.bomb.amusic.api.RepeatType;
 import me.bomb.amusic.api.ResourcepackInfo;
-import me.bomb.amusic.resourcepack.ResourcepackInfoImpl;
-import me.bomb.amusic.util.Logger;
+import me.bomb.amusic.config.ExecutorConfiguration;
+import me.bomb.amusic.connect.server.Context;
+import me.bomb.amusic.connect.server.CustomPacketSender;
+import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
+import me.bomb.amusic.util.AMusicLogger;
 
 public final class ClientAMusic implements AMusic {
 	
-	public final Logger logger;
+	public final AMusicLogger logger;
 	private final InetAddress hostip, remoteip;
 	private final int port, timeout;
+	private final boolean usecache, cachereusesocket;
 	private final long cachetimeoutfail, cachetimeoutsuccess;
 	private final SocketFactory socketfactory;
-	private final Executor executor;
+	private final ExecutorConfiguration executorcfg;
+	private final CustomPacketSender<?>[] custompacketsenders;
 	
-	private ResourcepackInfoCache resourcepackinfocache;
-	private ConcurrentHashMap<UUID, ResourcepackInfoImpl> cachePlayerResourcepackInfos = new ConcurrentHashMap<>();
+	private ExecutorService executor = null;
 	
-	public ClientAMusic(Logger logger, InetAddress hostip, InetAddress remoteip, int port, int timeout, long cachetimeoutfail, long cachetimeoutsuccess, SocketFactory socketfactory, Executor executor) {
+	private ResourcepackInfoCache resourcepackinfocache = null;
+	private ConcurrentHashMap<UUID, ResourcepackInfoImpl> cachePlayerResourcepackInfos = null;
+	
+	
+	public ClientAMusic(AMusicLogger logger, InetAddress hostip, InetAddress remoteip, int port, int timeout, boolean usecache, boolean cachereusesocket, long cachetimeoutfail, long cachetimeoutsuccess, SocketFactory socketfactory, ExecutorConfiguration executorcfg, CustomPacketSender<?>[] custompacketsenders) {
 		this.logger = logger;
 		this.hostip = hostip;
 		this.remoteip = remoteip;
 		this.port = port;
 		this.timeout = timeout;
+		this.usecache = usecache;
+		this.cachereusesocket = cachereusesocket;
 		this.cachetimeoutfail = cachetimeoutfail;
 		this.cachetimeoutsuccess = cachetimeoutsuccess;
 		this.socketfactory = socketfactory;
-		this.executor = executor;
+		this.executorcfg = executorcfg;
+		this.custompacketsenders = custompacketsenders;
 	}
 	
 	@Override
 	public boolean updateCache() {
-		this.resourcepackinfocache.interrupt();
-		return true;
+		ResourcepackInfoCache resourcepackinfocache = this.resourcepackinfocache;
+		if(resourcepackinfocache != null) {
+			resourcepackinfocache.interrupt();
+			return true;
+		}
+		return false;
 	}
 
 	@Override
 	public void enable() {
-		ResourcepackInfoCache resourcepackinfocache = new ResourcepackInfoCache(this, this.cachetimeoutfail, this.cachetimeoutsuccess);
-		resourcepackinfocache.run = true;
-		resourcepackinfocache.start();
-		this.resourcepackinfocache = resourcepackinfocache;
+		if(this.usecache) {
+			ResourcepackInfoCache resourcepackinfocache = new ResourcepackInfoCache(this, this.cachereusesocket, this.cachetimeoutfail, this.cachetimeoutsuccess);
+			resourcepackinfocache.run = true;
+			resourcepackinfocache.start();
+			this.resourcepackinfocache = resourcepackinfocache;
+			this.cachePlayerResourcepackInfos = new ConcurrentHashMap<>();
+		}
+		this.executor = this.executorcfg.createExecutor();
 		this.logger.info("AMusic connect client started!");
 	}
 
 	@Override
 	public void disable() {
 		ResourcepackInfoCache resourcepackinfocache = this.resourcepackinfocache;
-		resourcepackinfocache.run = false;
-		resourcepackinfocache.interrupt();
-		cachePlayerResourcepackInfos.clear();
+		if(resourcepackinfocache != null) {
+			resourcepackinfocache.run = false;
+			resourcepackinfocache.interrupt();
+			resourcepackinfocache = null;
+		}
+		ConcurrentHashMap<UUID, ResourcepackInfoImpl> cachePlayerResourcepackInfos = this.cachePlayerResourcepackInfos;
+		if(cachePlayerResourcepackInfos != null) {
+			cachePlayerResourcepackInfos.clear();
+			cachePlayerResourcepackInfos = null;
+		}
+		this.executor.shutdown();
+		this.executor = null;
 		this.logger.info("AMusic connect client stopped!");
 	}
 	
@@ -83,7 +111,10 @@ public final class ClientAMusic implements AMusic {
 	
 	@Override
 	public void logout(UUID playeruuid) {
-		cachePlayerResourcepackInfos.remove(playeruuid);
+		ConcurrentHashMap<UUID, ResourcepackInfoImpl> cachePlayerResourcepackInfos = this.cachePlayerResourcepackInfos;
+		if(cachePlayerResourcepackInfos != null) {
+			cachePlayerResourcepackInfos.remove(playeruuid);
+		}
 	}
 	
 	@Override
@@ -93,9 +124,15 @@ public final class ClientAMusic implements AMusic {
 		}
 		Runnable r = new Runnable() {
 			public void run() {
+				final boolean hasconsumer = resultConsumer != null;
+				boolean needclose = false;
 				Socket socket = null;
+				byte status = 0;
 				try {
-					socket = ClientAMusic.this.socket();
+					needclose = !ClientAMusic.this.cachereusesocket;
+					if(needclose || socket == null || socket.isClosed()) {
+						socket = ClientAMusic.this.socket();
+					}
 					OutputStream os = socket.getOutputStream();
 					byte[] buf = new byte[0xFF];
 					buf[0x00] = 'a';
@@ -126,7 +163,6 @@ public final class ClientAMusic implements AMusic {
 					if(update) {
 						flags |= 0x01;
 					}
-					final boolean hasconsumer = resultConsumer != null;
 					if(hasconsumer) {
 						flags |= 0x02;
 					}
@@ -190,58 +226,70 @@ public final class ClientAMusic implements AMusic {
 						    }
 							off += n;
 						}
-						byte status = buf[0];
-						switch (status) {
-						case 1:
-							resultConsumer.accept(LoadPackResult.DISPATCHED);
-							if(playeruuid != null) {
-								int uuidcount = playeruuid.length;
-								while(--uuidcount > -1) {
-									UUID uuid = playeruuid[uuidcount];
-									cachePlayerResourcepackInfos.remove(uuid);
-								}
-							}
-						break;
-						case 2:
-							resultConsumer.accept(LoadPackResult.NOTEXSIST);
-						break;
-						case 3:
-							resultConsumer.accept(LoadPackResult.PACKED);
-							if(update) {
-								if(!resourcepackinfocache.updateResourcepackInfo(name)) {
-									resourcepackinfocache.addResourcepackInfo(name);
-								}
-							}
-						break;
-						case 4:
-							resultConsumer.accept(LoadPackResult.REMOVED);
-							if(update) {
-								resourcepackinfocache.removeResourcepackInfo(name);
-							}
-						break;
-						case 5:
-							resultConsumer.accept(LoadPackResult.UNAVILABLE);
-						break;
-						}
-					} else {
-						if(update) {
-							if(!resourcepackinfocache.updateResourcepackInfo(name)) {
-								if(!resourcepackinfocache.addResourcepackInfo(name)) {
-									resourcepackinfocache.removeResourcepackInfo(name);
-								}
-							}
-						}
-						if(playeruuid != null) {
-							int uuidcount = playeruuid.length;
-							while(--uuidcount > -1) {
-								UUID uuid = playeruuid[uuidcount];
-								cachePlayerResourcepackInfos.remove(uuid);
-							}
-						}
+						status = buf[0];
 					}
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					if(needclose) {
+						ClientAMusic.this.socketclose(socket);
+						socket = null;
+					}
+				}
+				needclose = true;
+				if(hasconsumer) {
+					switch (status) {
+					case 1:
+						resultConsumer.accept(LoadPackResult.DISPATCHED);
+						if(playeruuid != null && ClientAMusic.this.cachePlayerResourcepackInfos != null) {
+							int uuidcount = playeruuid.length;
+							while(--uuidcount > -1) {
+								UUID uuid = playeruuid[uuidcount];
+								ClientAMusic.this.cachePlayerResourcepackInfos.remove(uuid);
+							}
+						}
+					break;
+					case 2:
+						resultConsumer.accept(LoadPackResult.NOTEXSIST);
+					break;
+					case 3:
+						resultConsumer.accept(LoadPackResult.PACKED);
+						if(update && resourcepackinfocache != null) {
+							if(needclose = !resourcepackinfocache.updateResourcepackInfo(name, socket)) {
+								needclose = !resourcepackinfocache.addResourcepackInfo(name, socket);
+							}
+						}
+					break;
+					case 4:
+						resultConsumer.accept(LoadPackResult.REMOVED);
+						if(update && resourcepackinfocache != null) {
+							resourcepackinfocache.removeResourcepackInfo(name, socket);
+						}
+					break;
+					case 5:
+						resultConsumer.accept(LoadPackResult.UNAVILABLE);
+					break;
+					case 6:
+						resultConsumer.accept(LoadPackResult.DISPATCHFAIL);
+					break;
+					}
+				} else {
+					if(update && resourcepackinfocache != null) {
+						if(needclose = !resourcepackinfocache.updateResourcepackInfo(name, socket)) {
+							if(needclose = !resourcepackinfocache.addResourcepackInfo(name, socket)) {
+								needclose = !resourcepackinfocache.removeResourcepackInfo(name, socket);
+							}
+						}
+					}
+					if(playeruuid != null && ClientAMusic.this.cachePlayerResourcepackInfos != null) {
+						int uuidcount = playeruuid.length;
+						while(--uuidcount > -1) {
+							UUID uuid = playeruuid[uuidcount];
+							ClientAMusic.this.cachePlayerResourcepackInfos.remove(uuid);
+						}
+					}
+				}
+				if(ClientAMusic.this.cachereusesocket && needclose) {
+					ClientAMusic.this.socketclose(socket);
 				}
 			}
 		};
@@ -323,7 +371,7 @@ public final class ClientAMusic implements AMusic {
 					success = result == 0 ? Boolean.FALSE : Boolean.TRUE;
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(success);
 			}
@@ -399,7 +447,7 @@ public final class ClientAMusic implements AMusic {
 					success = result == 0 ? Boolean.FALSE : Boolean.TRUE;
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(success);
 			}
@@ -464,7 +512,7 @@ public final class ClientAMusic implements AMusic {
 					os.write(buf, 0, buf.length);
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 			}
 		};
@@ -522,7 +570,7 @@ public final class ClientAMusic implements AMusic {
 					success = buf[0] == 1;
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(success);
 			}
@@ -600,7 +648,7 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(players);
 			}
@@ -687,7 +735,7 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(packname);
 			}
@@ -699,7 +747,7 @@ public final class ClientAMusic implements AMusic {
 	
 	@Override
 	public String[] getResourcepackInfoListCached() {
-		return this.resourcepackinfocache.resourcepackinfolist;
+		return this.resourcepackinfocache != null ? this.resourcepackinfocache.resourcepackinfolist : null;
 	}
 
 	@Override
@@ -756,7 +804,7 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(names);
 			}
@@ -768,7 +816,7 @@ public final class ClientAMusic implements AMusic {
 	
 	@Override
 	public ResourcepackInfoImpl getResourcepackInfoCached(String resourcepackname) {
-		if(resourcepackname == null) {
+		if(this.resourcepackinfocache == null || resourcepackname == null) {
 			return null;
 		}
 		return this.resourcepackinfocache.resourcepacks.get(resourcepackname);
@@ -816,7 +864,7 @@ public final class ClientAMusic implements AMusic {
 					info = (buf[0x00] & 0x01) == 0x01 ? ResourcepackInfoImpl.deserialize(is) : null;
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(info);
 			}
@@ -827,10 +875,10 @@ public final class ClientAMusic implements AMusic {
 	
 	@Override
 	public ResourcepackInfo getResourcepackInfoCached(UUID playeruuid) {
-		if(playeruuid == null) {
+		if(this.cachePlayerResourcepackInfos == null || playeruuid == null) {
 			return null;
 		}
-		return cachePlayerResourcepackInfos.get(playeruuid);
+		return this.cachePlayerResourcepackInfos.get(playeruuid);
 	}
 
 	@Override
@@ -902,14 +950,14 @@ public final class ClientAMusic implements AMusic {
 					success = true;
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(info);
-				if(success) {
+				if(success && ClientAMusic.this.cachePlayerResourcepackInfos != null) {
 					if(info == null) {
-						cachePlayerResourcepackInfos.remove(playeruuid);
+						ClientAMusic.this.cachePlayerResourcepackInfos.remove(playeruuid);
 					} else {
-						cachePlayerResourcepackInfos.put(playeruuid, info);
+						ClientAMusic.this.cachePlayerResourcepackInfos.put(playeruuid, info);
 					}
 				}
 			}
@@ -921,7 +969,7 @@ public final class ClientAMusic implements AMusic {
 	
 	@Override
 	public String[] getSourceResourcepackNameListCached() {
-		return this.resourcepackinfocache.resourcepacklist;
+		return this.resourcepackinfocache != null ? this.resourcepackinfocache.resourcepacklist : null;
 	}
 	
 	@Override
@@ -978,7 +1026,7 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(names);
 			}
@@ -989,6 +1037,9 @@ public final class ClientAMusic implements AMusic {
 	
 	@Override
 	public String[] getSourceSoundnameListCached(String resourcepackname) {
+		if(this.resourcepackinfocache == null || resourcepackname == null) {
+			return null;
+		}
 		return this.resourcepackinfocache.resourcepacksoundnames.get(resourcepackname);
 	}
 	
@@ -1058,7 +1109,7 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					ClientAMusic.this.packetend(socket);
+					ClientAMusic.this.socketclose(socket);
 				}
 				resultConsumer.accept(soundnames);
 			}
@@ -1067,18 +1118,56 @@ public final class ClientAMusic implements AMusic {
 		return true;
 	}
 	
+	@SuppressWarnings("unchecked")
+	public Socket sendCustom(int custompacketid, Context context, Socket socket) {
+		custompacketid &= 0xFF;
+		@SuppressWarnings("rawtypes")
+		CustomPacketSender custompacket;
+		if(context == null|| this.custompacketsenders == null || custompacketid >= this.custompacketsenders.length || (custompacket = this.custompacketsenders[custompacketid]) == null) {
+			return socket;
+		}
+		try {
+			if(socket == null || socket.isClosed()) {
+				socket = this.socket();
+			}
+			OutputStream os = socket.getOutputStream();
+			byte[] buf = new byte[0x0A];
+			buf[0x00] = 'a';
+			buf[0x01] = 'm';
+			buf[0x02] = 'r';
+			buf[0x03] = 'a';
+			buf[0x04] = 0x00;
+			buf[0x05] = 0x00;
+			buf[0x06] = 0x00;
+			buf[0x07] = 0x00;
+			buf[0x08] = -2; //PACKET ID
+			buf[0x09] = (byte) custompacketid; //CUSTOM PACKET ID
+			os.write(buf, 0, 0x0A);
+			if(custompacket.sendPacket(os, socket.getInputStream(), context)) this.socketclose(socket);
+		} catch (IOException e) {
+			this.socketclose(socket);
+		}
+		return socket;
+	}
+	
+	private static final byte[] PACKET_CLOSE = new byte[] {'a', 'm', 'r', 'a', 0x00, 0x00, 0x00, 0x00, -1};
+	
 	private Socket socket() throws IOException {
 		Socket socket = this.socketfactory.createSocket(this.remoteip, this.port, this.hostip, 0);
 		socket.setSoTimeout(this.timeout);
 		return socket;
 	}
 	
-	private void packetend(Socket socket) {
-		if(socket != null) {
-			try {
-				socket.close();
-			} catch (IOException e) {
-			}
+	private void socketclose(Socket socket) {
+		if(socket == null || socket.isClosed()) return;
+		try {
+			OutputStream os = socket.getOutputStream();
+			os.write(PACKET_CLOSE, 0, PACKET_CLOSE.length);
+		} catch (IOException e) {
+		}
+		try {
+			socket.close();
+		} catch (IOException e) {
 		}
 	}
 	
@@ -1105,6 +1194,7 @@ public final class ClientAMusic implements AMusic {
 	public final static class ResourcepackInfoCache extends Thread {
 		
 		private final ClientAMusic amusic;
+		private final boolean reusesocket;
 		private final long synchronizationdelayfailed, synchronizationdelaysuccess;
 		private final HashMap<String, ResourcepackInfoImpl> defaultresourcepacksmap = new HashMap<String, ResourcepackInfoImpl>(0);
 		private final HashMap<String, String[]> defaultsoundnamesmap = new HashMap<String, String[]>(0);
@@ -1113,8 +1203,9 @@ public final class ClientAMusic implements AMusic {
 		protected HashMap<String, String[]> resourcepacksoundnames = this.defaultsoundnamesmap;
 		protected volatile boolean run;
 		
-		private ResourcepackInfoCache(ClientAMusic amusic, long synchronizationdelayfailed, long synchronizationdelaysuccess) {
+		private ResourcepackInfoCache(ClientAMusic amusic, boolean reusesocket, long synchronizationdelayfailed, long synchronizationdelaysuccess) {
 			this.amusic = amusic;
+			this.reusesocket = reusesocket;
 			this.synchronizationdelayfailed = synchronizationdelayfailed;
 			this.synchronizationdelaysuccess = synchronizationdelaysuccess;
 		}
@@ -1139,14 +1230,17 @@ public final class ClientAMusic implements AMusic {
 			checkcacheupdatepacket[0x07] = 0x00;
 			checkcacheupdatepacket[0x08] = 0x00; //PACKET ID
 			String synchronizationfailedmsg = "Resourcepack info synchronization: FAIL\nNext synchronization through: ".concat(Long.toString(this.synchronizationdelayfailed)).concat(" milliseconds");
-			//String synchronizationnotneedmsg = "Resourcepack info synchronization: NOT NEED\nNext synchronization through: ".concat(Long.toString(this.synchronizationdelaysuccess)).concat(" milliseconds");
 			String synchronizationsuccessmsg = "Resourcepack info synchronization: SUCCESS\nNext synchronization through: ".concat(Long.toString(this.synchronizationdelaysuccess)).concat(" milliseconds");
 			boolean cacheupdated = false;
+			boolean needclose = false;
+			Socket socket = null;
 			while(this.run) {
-				Socket socket = null;
 				boolean requestsuccess = false, needcacheupdate = false;
 				try {
-					socket = this.amusic.socket();
+					needclose = !this.reusesocket;
+					if(needclose || socket == null || socket.isClosed()) {
+						socket = this.amusic.socket();
+					}
 					OutputStream os = socket.getOutputStream();
 					os.write(checkcacheupdatepacket, 0, 0x19);
 					InputStream is = socket.getInputStream();
@@ -1158,7 +1252,10 @@ public final class ClientAMusic implements AMusic {
 					requestsuccess = true;
 				} catch (IOException e) {
 				} finally {
-					this.amusic.packetend(socket);
+					if(needclose || !needcacheupdate) {
+						this.amusic.socketclose(socket);
+						socket = null;
+					}
 				}
 				
 				if(!requestsuccess) {
@@ -1188,7 +1285,10 @@ public final class ClientAMusic implements AMusic {
 				byte[] lengths = null;
 				byte[][] namesbytes = null;
 				try {
-					socket = this.amusic.socket();
+					needclose = !this.reusesocket;
+					if(needclose || socket == null || socket.isClosed()) {
+						socket = this.amusic.socket();
+					}
 					OutputStream os = socket.getOutputStream();
 					byte[] buf = new byte[0xFF];
 					buf[0x00] = 'a';
@@ -1236,7 +1336,10 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					this.amusic.packetend(socket);
+					if(needclose) {
+						this.amusic.socketclose(socket);
+						socket = null;
+					}
 				}
 				if(lengths == null || namesbytes == null) {
 					continue;
@@ -1249,7 +1352,10 @@ public final class ClientAMusic implements AMusic {
 					byte len = lengths[i];
 					ResourcepackInfoImpl info = null;
 					try {
-						socket = this.amusic.socket();
+						needclose = !this.reusesocket;
+						if(needclose || socket == null || socket.isClosed()) {
+							socket = this.amusic.socket();
+						}
 						OutputStream os = socket.getOutputStream();
 						byte[] buf = new byte[0x0a];
 						buf[0x00] = 'a';
@@ -1277,7 +1383,10 @@ public final class ClientAMusic implements AMusic {
 						++j;
 					} catch (IOException e) {
 					} finally {
-						this.amusic.packetend(socket);
+						if(needclose) {
+							this.amusic.socketclose(socket);
+							socket = null;
+						}
 					}
 					if(info != null) {
 						String resourcepackname = info.getPackname();
@@ -1291,23 +1400,27 @@ public final class ClientAMusic implements AMusic {
 				this.resourcepacks = resourcepacks;
 				this.amusic.logger.info("Resourcepack info synchronized (" + Integer.toString(j) + "/" + Integer.toString(i) + ")");
 				
-				this.synchronizeDirs();
+				socket = this.synchronizeDirs(this.reusesocket ? socket : null);
 				cacheupdated = true;
 			}
+			this.amusic.socketclose(socket);
 			this.resourcepackinfolist = null;
 			this.resourcepacks = this.defaultresourcepacksmap;
 			this.resourcepacklist = null;
 			this.resourcepacksoundnames = this.defaultsoundnamesmap;
 		}
 		
-		private void synchronizeDirs() {
-			Socket socket = null;
+		private Socket synchronizeDirs(Socket socket) {
+			boolean needclose = false;
 			int i = 0, j = 0;
 			byte[] lengths = null;
 			byte[][] resourcepacklistbytes = null;
 			String[] resourcepacklist = null;
 			try {
-				socket = this.amusic.socket();
+				needclose = !this.reusesocket;
+				if(needclose || socket == null || socket.isClosed()) {
+					socket = this.amusic.socket();
+				}
 				OutputStream os = socket.getOutputStream();
 				byte[] buf = new byte[0x09];
 				buf[0x00] = 'a';
@@ -1357,7 +1470,10 @@ public final class ClientAMusic implements AMusic {
 				}
 			} catch (IOException e) {
 			} finally {
-				this.amusic.packetend(socket);
+				if(needclose) {
+					this.amusic.socketclose(socket);
+					socket = null;
+				}
 			}
 			this.resourcepacklist = resourcepacklist;
 			HashMap<String, String[]> resourcepacksoundnames = new HashMap<String, String[]>(0);
@@ -1367,9 +1483,11 @@ public final class ClientAMusic implements AMusic {
 				byte len = lengths[i];
 				
 				String[] soundnames = null;
-				socket = null;
 				try {
-					socket = this.amusic.socket();
+					needclose = !this.reusesocket;
+					if(needclose || socket == null || socket.isClosed()) {
+						socket = this.amusic.socket();
+					}
 					OutputStream os = socket.getOutputStream();
 					byte[] buf = new byte[0xFF];
 					buf[0x00] = 'a';
@@ -1418,16 +1536,20 @@ public final class ClientAMusic implements AMusic {
 					}
 				} catch (IOException e) {
 				} finally {
-					this.amusic.packetend(socket);
+					if(needclose) {
+						this.amusic.socketclose(socket);
+						socket = null;
+					}
 				}
 				resourcepacksoundnames.put(resourcepacklist[i], soundnames);
 			}
-			
 			this.resourcepacksoundnames = resourcepacksoundnames;
 			this.amusic.logger.info("Music directory list synchronized (" + Integer.toString(resourcepacklist.length) + ")");
+			return socket;
 		}
 		
-		public boolean addResourcepackInfo(String resourcepackname) {
+		public boolean addResourcepackInfo(String resourcepackname, Socket socket) {
+			boolean needclose = false, socketcreated = false;
 			HashMap<String, ResourcepackInfoImpl> resourcepacks = this.resourcepacks;
 			synchronized(resourcepacks) {
 				ResourcepackInfoImpl oinfo = resourcepacks.get(resourcepackname);
@@ -1435,9 +1557,12 @@ public final class ClientAMusic implements AMusic {
 					return false;
 				}
 				ResourcepackInfoImpl info = null;
-				Socket socket = null;
 				try {
-					socket = this.amusic.socket();
+					needclose = !this.reusesocket;
+					if(needclose || socket == null || socket.isClosed()) {
+						socket = this.amusic.socket();
+						socketcreated = true;
+					}
 					OutputStream os = socket.getOutputStream();
 					byte[] buf = new byte[0x0a];
 					buf[0x00] = 'a';
@@ -1470,8 +1595,12 @@ public final class ClientAMusic implements AMusic {
 				} catch (IOException e) {
 					this.amusic.logger.warn(e.getMessage());
 				} finally {
-					this.amusic.packetend(socket);
+					if(needclose || socketcreated) {
+						this.amusic.socketclose(socket);
+						socket = null;
+					}
 				}
+				
 				if(info == null) {
 					return false;
 				}
@@ -1495,11 +1624,15 @@ public final class ClientAMusic implements AMusic {
 				this.resourcepackinfolist = resourcepackinfolist;
 			}
 			//this.amusic.logger.info("AMusic resourcepack info cached add (" + resourcepackname + ")");
-			this.synchronizeDirs();
+			socket = this.synchronizeDirs(this.reusesocket ? socket : null);
+			if(this.reusesocket) {
+				this.amusic.socketclose(socket);
+			}
 			return true;
 		}
 		
-		public boolean updateResourcepackInfo(String resourcepackname) {
+		public boolean updateResourcepackInfo(String resourcepackname, Socket socket) {
+			boolean needclose = false, socketcreated = false;
 			HashMap<String, ResourcepackInfoImpl> resourcepacks = this.resourcepacks;
 			synchronized(resourcepacks) {
 				ResourcepackInfoImpl oinfo = resourcepacks.get(resourcepackname);
@@ -1507,9 +1640,12 @@ public final class ClientAMusic implements AMusic {
 					return false;
 				}
 				ResourcepackInfoImpl info = null;
-				Socket socket = null;
 				try {
-					socket = this.amusic.socket();
+					needclose = !this.reusesocket;
+					if(needclose || socket == null || socket.isClosed()) {
+						socket = this.amusic.socket();
+						socketcreated = true;
+					}
 					OutputStream os = socket.getOutputStream();
 					byte[] buf = new byte[0x0a];
 					buf[0x00] = 'a';
@@ -1542,18 +1678,24 @@ public final class ClientAMusic implements AMusic {
 				} catch (IOException e) {
 					this.amusic.logger.warn(e.getMessage());
 				} finally {
-					this.amusic.packetend(socket);
+					if(needclose || socketcreated) {
+						this.amusic.socketclose(socket);
+						socket = null;
+					}
 				}
 				if(info == null) {
 					return false;
 				}
 				resourcepacks.put(resourcepackname, info);
 			}
+			if(this.reusesocket) {
+				this.amusic.socketclose(socket);
+			}
 			//this.amusic.logger.info("AMusic resourcepack info cached update (" + resourcepackname + ")");
 			return true;
 		}
 		
-		public boolean removeResourcepackInfo(String resourcepackname) {
+		public boolean removeResourcepackInfo(String resourcepackname, Socket socket) {
 			HashMap<String, ResourcepackInfoImpl> resourcepacks = this.resourcepacks;
 			synchronized(resourcepacks) {
 				ResourcepackInfoImpl oinfo = resourcepacks.get(resourcepackname);
@@ -1583,7 +1725,10 @@ public final class ClientAMusic implements AMusic {
 				this.resourcepackinfolist = resourcepackinfolist;
 			}
 			//this.amusic.logger.info("AMusic resourcepack info cached remove (" + resourcepackname + ")");
-			this.synchronizeDirs();
+			socket = this.synchronizeDirs(socket);
+			if(this.reusesocket) {
+				this.amusic.socketclose(socket);
+			}
 			return true;
 		}
 	}

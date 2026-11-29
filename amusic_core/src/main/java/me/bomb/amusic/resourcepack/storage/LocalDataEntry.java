@@ -1,5 +1,6 @@
 package me.bomb.amusic.resourcepack.storage;
 
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -106,6 +107,15 @@ public final class LocalDataEntry extends DataEntry implements CustomDatastore {
 			is = this.fsp.newInputStream(this.datapath);
 			is.skip(info.infosize);
 			resourcepack = new byte[info.packsize];
+			int off = 0, rem = resourcepack.length;
+			while(rem > 0) {
+				int r = is.read(resourcepack, off, rem);
+				if(r == -1) {
+					throw new EOFException();
+				}
+				off += r;
+				rem -= r;
+			}
 		} catch (IOException e) {
 			fail = true;
 		} finally {

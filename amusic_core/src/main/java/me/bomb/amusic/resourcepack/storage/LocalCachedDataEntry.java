@@ -53,7 +53,7 @@ public final class LocalCachedDataEntry extends DataEntry implements CustomDatas
 			os = this.fsp.newOutputStream(this.datapath);
 			ResourcepackInfoImpl.serialize(os, info);
 			WritableByteChannel channel = Channels.newChannel(os);
-			ByteBuffer buffer = this.pack;
+			ByteBuffer buffer = this.pack.duplicate();
 			while (buffer.hasRemaining()) {
 				channel.write(buffer);
 			}

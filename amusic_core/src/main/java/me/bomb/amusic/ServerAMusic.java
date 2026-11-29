@@ -153,7 +153,16 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 	@Override
 	public final boolean loadResourcepack(UUID[] playeruuid, String name, boolean update, Consumer<LoadPackResult> resultConsumer) {
 		if(update) {
-			this.cacheupdatemarker.clear();
+			Consumer<LoadPackResult> consumer = new Consumer<LoadPackResult>() {
+				@Override
+				public void accept(LoadPackResult status) {
+					if(status == LoadPackResult.REMOVED || status == LoadPackResult.PACKED || status == LoadPackResult.DISPATCHED) {
+						ServerAMusic.this.cacheupdatemarker.clear();
+					}
+					if(resultConsumer != null)resultConsumer.accept(status);
+				}
+			};
+			return super.loadResourcepack(playeruuid, name, update, consumer);
 		}
 		return super.loadResourcepack(playeruuid, name, update, resultConsumer);
 	}
@@ -208,7 +217,6 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		}
 		
 		if(update) {
-			this.cacheupdatemarker.clear();
 			UpdateResult result = datamanager.update(name);
 			switch(result) {
 			case UNAVILABLE:
@@ -224,6 +232,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 				}
 				return;
 			case DELETED_SUCCESS:
+				this.cacheupdatemarker.clear();
 				if(reportstatus) {
 					buf[0] = 4;
 					os.write(buf, 0, 0x01);
@@ -236,6 +245,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 				}
 				return;
 			case PACKED_SUCCESS:
+				this.cacheupdatemarker.clear();
 				if(playeruuid == null) {
 					if(reportstatus) {
 						buf[0] = 3;
@@ -250,7 +260,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 						}
 					} else {
 						if(reportstatus) {
-							buf[0] = 5;
+							buf[0] = 6;
 							os.write(buf, 0, 0x01);
 						}
 					}
@@ -287,7 +297,7 @@ public final class ServerAMusic extends LocalAMusic implements Runnable {
 		if(!reportstatus) {
 			return;
 		}
-		buf[0] = 5;
+		buf[0] = 6;
 		os.write(buf, 0, 0x01);
 	}
 	

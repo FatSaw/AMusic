@@ -268,6 +268,9 @@ public final class ClientAMusic implements AMusic {
 					case 5:
 						resultConsumer.accept(LoadPackResult.UNAVILABLE);
 					break;
+					case 6:
+						resultConsumer.accept(LoadPackResult.DISPATCHFAIL);
+					break;
 					}
 				} else {
 					if(update && resourcepackinfocache != null) {

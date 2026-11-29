@@ -98,7 +98,7 @@ public class LocalAMusic implements AMusic {
 							if(resourcemanager.dispatch(dataentry, playeruuid)) {
 								if(resultConsumer != null) resultConsumer.accept(LoadPackResult.DISPATCHED);
 							} else {
-								if(resultConsumer != null) resultConsumer.accept(LoadPackResult.UNAVILABLE);
+								if(resultConsumer != null) resultConsumer.accept(LoadPackResult.DISPATCHFAIL);
 							}
 						}
 						return;
@@ -130,7 +130,7 @@ public class LocalAMusic implements AMusic {
 				if(resultConsumer == null) {
 					return;
 				}
-				resultConsumer.accept(LoadPackResult.UNAVILABLE);
+				resultConsumer.accept(LoadPackResult.DISPATCHFAIL);
 			}
 		};
 		executor.execute(r);

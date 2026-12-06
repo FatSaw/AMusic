@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -24,8 +25,6 @@ import java.util.zip.CRC32;
 import me.bomb.amusic.resourcepack.SoundInfo;
 import me.bomb.amusic.resourcepack.SoundSource;
 import me.bomb.amusic.resourcepack.storage.ResourcepackInfoImpl;
-
-import static java.io.File.separatorChar;
 
 public final class ResourcepackCreator implements SoundSource<PackedResourcepack> {
 	
@@ -63,28 +62,20 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 		MANIFEST_BEDROCK_PATH = "manifest.json".getBytes(StandardCharsets.US_ASCII);
 	}
 	
-	private static String filterName(String name) {
-		char[] chars = name.toCharArray();
-		int finalcount = 0;
-		int i = chars.length;
-		while(--i > -1) {
-			char c = chars[i];
-			if(c == separatorChar || c == '\0') {
-				chars[i] = '\0';
-			} else {
-				++finalcount;
-			}
+	private final Path getSubdirectory(String entrykey) {
+		if(entrykey == null) {
+			return null;
 		}
-		char[] filtered = new char[finalcount];
-		int j = 0;
-		while(++i < chars.length && j < finalcount) {
-			char c = chars[i];
-			if(c != '\0') {
-				filtered[j] = c;
-				++j;
-			}
+		final Path musicdir;
+		try {
+			musicdir = this.musicdir.resolve(entrykey).normalize();
+		} catch (InvalidPathException e) {
+			return null;
 		}
-		return new String(filtered);
+		if (!this.musicdir.equals(musicdir.getParent())) {
+			return null;
+		}
+		return musicdir;
 	}
 	
 	private final FileSystemProvider fsp;
@@ -96,6 +87,7 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 	private final short threadcountlimit;
 	
 	public ResourcepackCreator(Path musicdir, int maxresourcepacksize, int maxsoundsize, float threadcoefficient, short threadcountlimit) {
+		musicdir = musicdir.toAbsolutePath().normalize();
 		this.fsp = musicdir.getFileSystem().provider();
 		this.regularfilefilter = new RegularFileFilter(this.fsp);
 		this.directoryfilter = new DirectoryFilter(this.fsp);
@@ -117,7 +109,8 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 	
 	@Override
 	public PackedResourcepack get(String entrykey, PackMergeEntry packmerge) {
-		Path musicdir = this.musicdir.resolve(filterName(entrykey));
+		final Path musicdir = getSubdirectory(entrykey);
+
 		MessageDigest sha1hash, sha256hash;
 		try {
 			sha1hash = MessageDigest.getInstance("SHA-1");
@@ -129,9 +122,7 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 		} catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);
 		}
-		if(musicdir == null) {
-			return null;
-		}
+		
 
 		int totalsize = 0; 
 		//BEGIN MERGE PACK LOCALZIP COUNT
@@ -155,22 +146,27 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 			nomerge = false;
 		}
 		totalsize += mergecdoffset;
+		if(totalsize > this.maxresourcepacksize) {
+			return null;
+		}
 		//END MERGE PACK LOCALZIP COUNT
 		int localzipoffset = totalsize;
 		//BEGIN LOCALZIP COUNT
+
+		int i = 0xFFFF;
 		DirectoryStream<Path> ds = null;
 		HashMap<Path, Integer> filesm = null;
 		try {
 			final Iterator<Path> it;
-			ds = fsp.newDirectoryStream(musicdir, regularfilefilter);
+			ds = this.fsp.newDirectoryStream(musicdir, this.regularfilefilter);
 			filesm = new HashMap<>();
 			it = ds.iterator();
-			while(it.hasNext()) {
+			while(--i > -1 && it.hasNext()) {
 				final Path oggfile = it.next();
 				try {
-					BasicFileAttributes attributes = fsp.readAttributes(oggfile, BasicFileAttributes.class);
+					BasicFileAttributes attributes = this.fsp.readAttributes(oggfile, BasicFileAttributes.class);
 					final long size = attributes.size();
-					if(attributes.isDirectory() || size > maxsoundsize) {
+					if(attributes.isDirectory() || size > this.maxsoundsize) {
 						continue;
 					}
 					int isize = (int)size;
@@ -195,7 +191,6 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 		if(filesm == null || (count = filesm.size()) == 0) {
 			return null;
 		}
-		int i;
 		i = count;
 		final byte[][] soundnames;
 		final String[] names;
@@ -625,18 +620,18 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 	
 	@Override
 	public boolean exists(String entrykey) {
-		DirectoryStream<Path> ds = null;
-		Path musicdir = this.musicdir.resolve(filterName(entrykey));
+		final Path musicdir = getSubdirectory(entrykey);
 		if(musicdir == null) {
 			return false;
 		}
+		DirectoryStream<Path> ds = null;
 		try {
-			ds = fsp.newDirectoryStream(musicdir, this.directoryfilter);
+			ds = this.fsp.newDirectoryStream(musicdir, this.regularfilefilter);
 			final Iterator<Path> it = ds.iterator();
 			while(it.hasNext()) {
 				final Path oggfile = it.next();
 				try {
-					BasicFileAttributes attributes = fsp.readAttributes(oggfile, BasicFileAttributes.class);
+					BasicFileAttributes attributes = this.fsp.readAttributes(oggfile, BasicFileAttributes.class);
 					final long size = attributes.size();
 					if(size > maxsoundsize) {
 						continue;
@@ -664,7 +659,7 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 		DirectoryStream<Path> ds = null;
 		ArrayList<Path> playlistsc = new ArrayList<Path>();
 		try {
-			ds = fsp.newDirectoryStream(this.musicdir, this.directoryfilter);
+			ds = this.fsp.newDirectoryStream(this.musicdir, this.directoryfilter);
 			final Iterator<Path> it = ds.iterator();
 			while(it.hasNext()) {
 				final Path musicdir = it.next();
@@ -686,13 +681,13 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 		while(itc.hasNext()) {
 			final Path musicdir = itc.next();
 			try {
-				ds = fsp.newDirectoryStream(musicdir, this.regularfilefilter);
+				ds = this.fsp.newDirectoryStream(musicdir, this.regularfilefilter);
 				final Iterator<Path> it = ds.iterator();
 				boolean add = false;
 				while(it.hasNext()) {
 					final Path oggfile = it.next();
 					try {
-						BasicFileAttributes attributes = fsp.readAttributes(oggfile, BasicFileAttributes.class);
+						BasicFileAttributes attributes = this.fsp.readAttributes(oggfile, BasicFileAttributes.class);
 						final long size = attributes.size();
 						if(size > maxsoundsize) {
 							continue;
@@ -721,19 +716,19 @@ public final class ResourcepackCreator implements SoundSource<PackedResourcepack
 	
 	@Override
 	public String[] getSounds(String entrykey) {
-		DirectoryStream<Path> ds = null;
-		Path musicdir = this.musicdir.resolve(filterName(entrykey));
+		final Path musicdir = getSubdirectory(entrykey);
 		if(musicdir == null) {
 			return null;
 		}
+		DirectoryStream<Path> ds = null;
 		ArrayList<String> tracks = new ArrayList<String>();
 		try {
-			ds = fsp.newDirectoryStream(musicdir, this.regularfilefilter);
+			ds = this.fsp.newDirectoryStream(musicdir, this.regularfilefilter);
 			final Iterator<Path> it = ds.iterator();
 			while(it.hasNext()) {
 				final Path oggfile = it.next();
 				try {
-					BasicFileAttributes attributes = fsp.readAttributes(oggfile, BasicFileAttributes.class);
+					BasicFileAttributes attributes = this.fsp.readAttributes(oggfile, BasicFileAttributes.class);
 					final long size = attributes.size();
 					if(size > maxsoundsize) {
 						continue;

@@ -4,7 +4,7 @@ Music through resource pack
 - Clientside, serverside caching
 - Resourcepack merge (for versions before `1.20.3`)
 - Optional sound repeat, repeat types: (`repeatone`, `repeatall`, `playone`, `playall`, `random`)
-- Supported cores: `Bukkit`, `Velocity` `4.2.0+`, `ViaProxy` `3.4.14+`
+- Supported cores: `Bukkit`, `Velocity` `4.2.0+`, `ViaProxy` `3.5.0+`
 - Supported client versions: `1.7.10` - `1.21.11`, `26.1` - `26.3`
 - GeyserMC supported (single resourcepack compatible with java and bedrock, without sound data duplication)
 - Volume control in `Voice` sound setting (only for `1.13+`)

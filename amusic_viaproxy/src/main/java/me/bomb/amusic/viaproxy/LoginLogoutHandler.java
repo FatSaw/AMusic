@@ -41,8 +41,8 @@ public final class LoginLogoutHandler implements Consumer<ClientLoggedInEvent> {
 		InetSocketAddress socketAddress = (InetSocketAddress) channel.remoteAddress();
 		InetAddress address = socketAddress.getAddress();
 		GameProfile gameprofile = proxyConnection.getGameProfile();
-		String playername = gameprofile.getName();
-		UUID playeruuid = this.useprovideduuid ? gameprofile.getId() : UUID.nameUUIDFromBytes(("OfflinePlayer:" + playername).getBytes(StandardCharsets.UTF_8));
+		String playername = gameprofile.name();
+		UUID playeruuid = this.useprovideduuid ? gameprofile.id() : UUID.nameUUIDFromBytes(("OfflinePlayer:" + playername).getBytes(StandardCharsets.UTF_8));
 		channel.closeFuture().addListener(new DisconnectHandler(this.amusic, this.players, this.playerips, this.uuidByPlayername, playeruuid, playername));
 		players.put(playeruuid, proxyConnection);
 		uuidByPlayername.put(playername, playeruuid);

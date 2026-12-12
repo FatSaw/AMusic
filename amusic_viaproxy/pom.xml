@@ -23,7 +23,7 @@
 		<dependency>
 			<groupId>net.raphimc</groupId>
 			<artifactId>ViaProxy</artifactId>
-			<version>3.4.14</version>
+			<version>3.5.0</version>
 			<scope>provided</scope>
 			<exclusions>
 				<exclusion>

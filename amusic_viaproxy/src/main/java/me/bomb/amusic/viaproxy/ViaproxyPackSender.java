@@ -19,7 +19,7 @@ public final class ViaproxyPackSender implements PackSender {
 	private final static byte[] rpack;
 	
 	static {
-		int i = 778;
+		int i = 779;
 		packetid = new byte[i];
 		byte id;
 		while(--i > -1) {
@@ -47,6 +47,7 @@ public final class ViaproxyPackSender implements PackSender {
 			if(i > 0x304 && i < 0x307) id = 0x4F;
 			if(i > 0x306 && i < 0x309) id = 0x51;
 			if(i == 0x309) id = 0x52;
+			if(i == 0x30a) id = 0x53;
 			packetid[i] = id;
 		}
 		rpack = new byte[] {0x08, 0x4D, 0x43, 0x7C, 0x52, 0x50, 0x61, 0x63, 0x6B};

@@ -17,7 +17,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 	final static byte[] packetid;
 	
 	static {
-		int i = 778;
+		int i = 779;
 		packetid = new byte[i];
 		byte id;
 		while(--i > -1) {
@@ -42,6 +42,7 @@ public final class ViaproxySoundStarter implements SoundStarter {
 			if(i > 0x304 && i < 0x307) id = 0x73;
 			if(i > 0x306 && i < 0x309) id = 0x75;
 			if(i == 0x309) id = 0x77;
+			if(i == 0x30a) id = 0x78;
 			packetid[i] = id;
 		}
 	}
